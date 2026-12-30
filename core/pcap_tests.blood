@@ -305,3 +305,46 @@ test "property csv safe cell neutralizes formulas" (seed: u64, mut t: std.Tape) 
     assert c.starts_with("\"") && c.ends_with("\"")
     assert !c.starts_with("\"=") && !c.starts_with("\"+") && !c.starts_with("\"-") && !c.starts_with("\"@")
 }
+
+test "v0.3.0 pcapng nrb, quic, smbv1, ftp redaction, ssh1, and port app hints" {
+    // PCAPNG with SHB + IDB + NRB (10.0.0.9 -> db.internal)
+    let ng = std.bytes.Bytes.new()
+    push_u32_le(mut ng, 0x0A0D0D0Au32); push_u32_le(mut ng, 28u32)
+    push_u32_le(mut ng, 0x1A2B3C4Du32)
+    ng.push_byte(1u8); ng.push_byte(0u8); ng.push_byte(0u8); ng.push_byte(0u8)
+    push_u32_le(mut ng, 0xFFFFFFFFu32); push_u32_le(mut ng, 0xFFFFFFFFu32)
+    push_u32_le(mut ng, 28u32)
+
+    push_u32_le(mut ng, 1u32); push_u32_le(mut ng, 20u32)
+    ng.push_byte(1u8); ng.push_byte(0u8); ng.push_byte(0u8); ng.push_byte(0u8)
+    push_u32_le(mut ng, 65535u32); push_u32_le(mut ng, 20u32)
+
+    // NRB: ipv4(4) + "db.internal\0"(12) = 16B -> rtype=1, rlen=16, end rec(4) -> total = 8+4+16+4+4 = 36
+    push_u32_le(mut ng, 4u32); push_u32_le(mut ng, 36u32)
+    ng.push_byte(1u8); ng.push_byte(0u8); ng.push_byte(16u8); ng.push_byte(0u8)
+    ng.push_bytes([10u8, 0u8, 0u8, 9u8])
+    ng.push_str("db.internal")
+    ng.push_byte(0u8)
+    push_u32_le(mut ng, 0u32)
+    push_u32_le(mut ng, 36u32)
+    let rep_ng = parse_capture_bytes(ng.into_vec().view_of(), "nrb.pcapng", default_options())
+    assert rep_ng.stats.nrb_records == 1u64
+    assert rep_ng.names[0].ip == "10.0.0.9"
+    assert rep_ng.names[0].name == "db.internal"
+
+    // QUIC v1, SMBv1, FTP PASS (must redact!), SSH-1.x, and RDP app hint
+    let quic_pkt = build_eth_ipv4_udp([10u8, 0u8, 0u8, 1u8], [10u8, 0u8, 0u8, 2u8], 51000u16, 443u16, [0xC0u8, 0x00u8, 0x00u8, 0x00u8, 0x01u8, 0x08u8])
+    let smb_pkt = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 1u8], [10u8, 0u8, 0u8, 3u8], 51001u16, 445u16, 0x18u8, [0x00u8, 0x00u8, 0x00u8, 0x20u8, 0xFFu8, 0x53u8, 0x4Du8, 0x42u8])
+    let ftp_pkt = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 1u8], [10u8, 0u8, 0u8, 4u8], 51002u16, 21u16, 0x18u8, std.bytes.of_str("PASS Hunter2Secret!\r\n").view_of())
+    let ssh_pkt = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 5u8], [10u8, 0u8, 0u8, 1u8], 22u16, 51003u16, 0x18u8, std.bytes.of_str("SSH-1.99-OpenSSH_3.8\r\n").view_of())
+    let rdp_pkt = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 1u8], [10u8, 0u8, 0u8, 6u8], 51004u16, 3389u16, 0x02u8, [])
+    let cap = wrap_pcap(1u32, [quic_pkt, smb_pkt, ftp_pkt, ssh_pkt, rdp_pkt], [1700000100u32, 1700000101u32, 1700000102u32, 1700000103u32, 1700000104u32])
+    let rep = parse_capture_bytes(cap.view_of(), "proto.pcap", default_options())
+    assert rep.stats.quic_packets == 1u64
+    let js = emit_report_json(rep)
+    assert !js.contains("Hunter2Secret")
+    let has_011 = for a in rep.alerts { if a.rule_id == "PCAP-SEC-011" { break true } } else { false }
+    let has_012 = for a in rep.alerts { if a.rule_id == "PCAP-SEC-012" { break true } } else { false }
+    let has_rdp = for f in rep.flows { if f.app_proto == "RDP" { break true } } else { false }
+    assert has_011 && has_012 && has_rdp
+}

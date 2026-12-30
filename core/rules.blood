@@ -1,4 +1,4 @@
-// Network security & integrity rule catalog (PCAP-SEC-001..010) and detectors (deps: [], caps: []).
+// Network security & integrity rule catalog (PCAP-SEC-001..012) and detectors (deps: [], caps: []).
 
 pub fn builtin_rule_docs() -> Vec<RuleDoc> {
     [
@@ -16,7 +16,7 @@ pub fn builtin_rule_docs() -> Vec<RuleDoc> {
             title: "Hostile DNS Compression Loop Blocked"
             severity: .High
             category: "parser-defense"
-            mitre_tags: []
+            mitre_tags: ["parser-defense", "cwe-776"]
             description: "An RFC 1035 DNS name compression pointer formed a cycle or exceeded depth/length limits (CWE-776) and was halted safely."
             remediation: "Isolate the packet source and inspect the raw UDP/53 frame before passing it to legacy dissectors."
         },
@@ -52,7 +52,7 @@ pub fn builtin_rule_docs() -> Vec<RuleDoc> {
             title: "Deprecated TLS Version or Weak Cipher"
             severity: .Medium
             category: "crypto-hygiene"
-            mitre_tags: []
+            mitre_tags: ["crypto-hygiene", "cwe-327"]
             description: "TLS ClientHello/ServerHello negotiated or offered TLS < 1.2 or weak ciphers (NULL, EXPORT, RC4, DES, 3DES, anonymous DH)."
             remediation: "Upgrade endpoints to TLS 1.2/1.3 with AEAD cipher suites."
         },
@@ -70,7 +70,7 @@ pub fn builtin_rule_docs() -> Vec<RuleDoc> {
             title: "Malformed or Truncated Capture Framing"
             severity: .Low
             category: "integrity"
-            mitre_tags: []
+            mitre_tags: ["integrity", "framing"]
             description: "The PCAP/PCAPNG container had invalid magic bytes, truncated packets, or mismatched PCAPNG block total lengths."
             remediation: "Re-acquire the capture if feasible and verify acquisition hash."
         },
@@ -91,6 +91,24 @@ pub fn builtin_rule_docs() -> Vec<RuleDoc> {
             mitre_tags: ["attack.exfiltration", "attack.t1048.003"]
             description: "ICMP packets carry payloads exceeding 128 bytes, which may indicate covert tunneling or staged data exfiltration."
             remediation: "Inspect payload entropy and ICMP echo/reply asymmetry."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-011"
+            title: "SMBv1 Protocol Usage / Downgrade"
+            severity: .High
+            category: "lateral-movement"
+            mitre_tags: ["attack.lateral-movement", "attack.t1210", "smb"]
+            description: "Captured TCP/445 or TCP/139 traffic negotiates deprecated SMBv1 (0xFF 'SMB' header), exposed to EternalBlue/relay attacks."
+            remediation: "Disable SMBv1 across endpoints and enforce SMBv3 with signing and encryption."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-012"
+            title: "Cleartext FTP Credentials or Legacy SSH-1.x Banner"
+            severity: .Critical
+            category: "credential-access"
+            mitre_tags: ["attack.credential-access", "attack.t1040", "cleartext"]
+            description: "Unencrypted FTP PASS/USER command or deprecated SSH-1.x protocol banner observed (secret values are redacted)."
+            remediation: "Rotate exposed credentials, migrate FTP to SFTP/FTPS, and enforce SSH-2.0 only."
         }
     ]
 }

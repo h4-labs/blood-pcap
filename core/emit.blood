@@ -60,7 +60,7 @@ pub fn emit_summary(r: ScanReport) -> str {
     out.push_str("blood-pcap ${VERSION} | ${r.source_name}\n")
     out.push_str("Format: ${format_str(r.format)} linktype=${r.link_type} snaplen=${r.snaplen} size=${r.stats.file_size}B\n")
     out.push_str("Packets: total=${r.stats.total_packets} ipv4=${r.stats.ipv4_packets} ipv6=${r.stats.ipv6_packets} tcp=${r.stats.tcp_packets} udp=${r.stats.udp_packets} icmp=${r.stats.icmp_packets} arp=${r.stats.arp_packets} vlan=${r.stats.vlan_packets} truncated=${r.stats.truncated_packets} bad_blocks=${r.stats.malformed_blocks}\n")
-    out.push_str("App: flows=${r.stats.unique_flows} dns=${r.stats.dns_records} (loops_blocked=${r.stats.dns_loops_blocked}) tls=${r.stats.tls_hellos} http=${r.stats.http_events} ipv6_ext_blocks=${r.stats.ipv6_ext_blocks}\n")
+    out.push_str("App: flows=${r.stats.unique_flows} quic=${r.stats.quic_packets} dns=${r.stats.dns_records} (loops_blocked=${r.stats.dns_loops_blocked}) tls=${r.stats.tls_hellos} http=${r.stats.http_events} nrb=${r.stats.nrb_records} ipv6_ext_blocks=${r.stats.ipv6_ext_blocks}\n")
     out.push_str("Alerts: ${r.alerts.len()}\n")
     let limit = if r.alerts.len() > 40u64 { 40u64 } else { r.alerts.len() }
     for i in 0u64..limit {
@@ -79,7 +79,7 @@ pub fn emit_report_json(r: ScanReport) -> str {
     out.push_str(",\"format\":")
     push_json_str(mut out, format_str(r.format))
     out.push_str(",\"link_type\":${r.link_type},\"snaplen\":${r.snaplen}")
-    out.push_str(",\"stats\":{\"file_size\":${r.stats.file_size},\"total_packets\":${r.stats.total_packets},\"truncated_packets\":${r.stats.truncated_packets},\"malformed_blocks\":${r.stats.malformed_blocks},\"ipv4\":${r.stats.ipv4_packets},\"ipv6\":${r.stats.ipv6_packets},\"arp\":${r.stats.arp_packets},\"icmp\":${r.stats.icmp_packets},\"tcp\":${r.stats.tcp_packets},\"udp\":${r.stats.udp_packets},\"vlan\":${r.stats.vlan_packets},\"dns\":${r.stats.dns_records},\"dns_loops_blocked\":${r.stats.dns_loops_blocked},\"ipv6_ext_blocks\":${r.stats.ipv6_ext_blocks},\"tls\":${r.stats.tls_hellos},\"http\":${r.stats.http_events},\"flows\":${r.stats.unique_flows}}")
+    out.push_str(",\"stats\":{\"file_size\":${r.stats.file_size},\"total_packets\":${r.stats.total_packets},\"truncated_packets\":${r.stats.truncated_packets},\"malformed_blocks\":${r.stats.malformed_blocks},\"ipv4\":${r.stats.ipv4_packets},\"ipv6\":${r.stats.ipv6_packets},\"arp\":${r.stats.arp_packets},\"icmp\":${r.stats.icmp_packets},\"tcp\":${r.stats.tcp_packets},\"udp\":${r.stats.udp_packets},\"vlan\":${r.stats.vlan_packets},\"quic\":${r.stats.quic_packets},\"dns\":${r.stats.dns_records},\"dns_loops_blocked\":${r.stats.dns_loops_blocked},\"ipv6_ext_blocks\":${r.stats.ipv6_ext_blocks},\"tls\":${r.stats.tls_hellos},\"http\":${r.stats.http_events},\"nrb\":${r.stats.nrb_records},\"flows\":${r.stats.unique_flows}}")
     out.push_str(",\"flows\":[")
     for i in 0u64..r.flows.len() {
         if i > 0u64 { out.push_byte(44u8) }
@@ -159,6 +159,16 @@ pub fn emit_report_json(r: ScanReport) -> str {
         push_json_str(mut out, h.user_agent)
         out.push_str(",\"credential_hint\":${h.has_credential_hint},\"credential_kind\":")
         push_json_str(mut out, h.credential_kind)
+        out.push_byte(125u8)
+    }
+    out.push_str("],\"names\":[")
+    for i in 0u64..r.names.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        let ne = r.names[i]
+        out.push_str("{\"ip\":")
+        push_json_str(mut out, ne.ip)
+        out.push_str(",\"name\":")
+        push_json_str(mut out, ne.name)
         out.push_byte(125u8)
     }
     out.push_str("],\"alerts\":[")

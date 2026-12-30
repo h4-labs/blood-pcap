@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:;">
-<title>blood-pcap v0.2.0 — Offline Zero-Import PCAP/PCAPNG Workbench</title>
+<title>blood-pcap v0.3.0 — Offline Zero-Import PCAP/PCAPNG Workbench</title>
 <style>
   :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --fg:#e6edf3; --dim:#8b949e; --ok:#3fb950; --warn:#d29922; --blue:#58a6ff; }
   * { box-sizing:border-box; }
@@ -41,7 +41,7 @@
 </head>
 <body>
 <header>
-  <div class="brand">blood-pcap <span class="badge">v0.2.0</span> <span class="badge ok" id="wasmBadge">loading wasm...</span></div>
+  <div class="brand">blood-pcap <span class="badge">v0.3.0</span> <span class="badge ok" id="wasmBadge">loading wasm...</span></div>
   <div><span class="badge">0 WASM imports</span> <span class="badge">caps: [] core</span> <span class="badge">100% offline</span></div>
 </header>
 <main>
@@ -121,13 +121,14 @@
     const st = rep.stats;
     $("kpis").innerHTML = [
       ["Format", rep.format], ["Packets", st.total_packets], ["Flows", st.flows],
+      ["QUIC", st.quic || 0], ["NRB Names", st.nrb || 0],
       ["DNS", st.dns], ["TLS Hellos", st.tls], ["HTTP", st.http],
       ["DNS Loops Blk", st.dns_loops_blocked], ["Alerts", rep.alerts.length]
     ].map(([l,v]) => `<div class="kpi"><div class="lbl">${esc(l)}</div><div class="val">${esc(v)}</div></div>`).join("");
 
     $("panel-overview").innerHTML = `<pre class="out">Source: ${esc(rep.source)}  Format: ${esc(rep.format)}  LinkType: ${rep.link_type}  SnapLen: ${rep.snaplen}  Size: ${st.file_size} B
-IPv4=${st.ipv4}  IPv6=${st.ipv6}  TCP=${st.tcp}  UDP=${st.udp}  ICMP=${st.icmp}  ARP=${st.arp}  VLAN=${st.vlan}
-Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlocked=${st.dns_loops_blocked}  IPv6ExtBlocked=${st.ipv6_ext_blocks}</pre>`;
+IPv4=${st.ipv4}  IPv6=${st.ipv6}  TCP=${st.tcp}  UDP=${st.udp}  ICMP=${st.icmp}  ARP=${st.arp}  VLAN=${st.vlan}  QUIC=${st.quic || 0}  NRB=${st.nrb || 0}
+Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlocked=${st.dns_loops_blocked}  IPv6ExtBlocked=${st.ipv6_ext_blocks}${(rep.names && rep.names.length) ? "\n\nPCAPNG Name Resolution:\n" + rep.names.slice(0,50).map(n=>`  ${esc(n.ip)} -> ${esc(n.name)}`).join("\n") : ""}</pre>`;
 
     $("panel-flows").innerHTML = rep.flows.length ? `<table><thead><tr><th>Proto</th><th>Src</th><th>Dst</th><th>Pkts</th><th>Bytes</th><th>App</th><th>First</th></tr></thead><tbody>${rep.flows.slice(0,400).map(f=>`<tr><td>${esc(f.proto)}</td><td>${esc(f.src_ip)}:${f.src_port}</td><td>${esc(f.dst_ip)}:${f.dst_port}</td><td>${f.packets}</td><td>${f.bytes}</td><td>${esc(f.app)}</td><td>${esc(f.first_time)}</td></tr>`).join("")}</tbody></table>` : `<div class="status">No flows parsed.</div>`;
     $("panel-dns").innerHTML = rep.dns.length ? `<table><thead><tr><th>Pkt</th><th>QName</th><th>Type</th><th>MaxLbl</th><th>Entropy</th><th>LoopBlk</th><th>Answers</th></tr></thead><tbody>${rep.dns.slice(0,400).map(d=>`<tr><td>${d.packet}</td><td>${esc(d.qname)}</td><td>${d.qtype}</td><td>${d.max_label_len}</td><td>${Number(d.entropy).toFixed(2)}</td><td>${d.loop_blocked?"BLOCKED":"ok"}</td><td>${esc((d.answers||[]).join(", "))}</td></tr>`).join("")}</tbody></table>` : `<div class="status">No DNS records.</div>`;

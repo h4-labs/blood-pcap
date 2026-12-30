@@ -1,6 +1,6 @@
 // Pure data model for blood-pcap (deps: [], caps: []).
 
-pub const VERSION: str = "0.2.0"
+pub const VERSION: str = "0.3.0"
 
 @derive(Copy, Eq, Show)
 pub enum Severity {
@@ -176,6 +176,12 @@ pub struct RuleDoc {
 }
 
 @derive(Eq, Show)
+pub struct NrbEntry {
+    pub ip: str
+    pub name: str
+}
+
+@derive(Eq, Show)
 pub struct ParseStats {
     pub file_size: u64
     pub total_packets: u64
@@ -188,11 +194,13 @@ pub struct ParseStats {
     pub tcp_packets: u64
     pub udp_packets: u64
     pub vlan_packets: u64
+    pub quic_packets: u64
     pub dns_records: u64
     pub dns_loops_blocked: u64
     pub ipv6_ext_blocks: u64
     pub tls_hellos: u64
     pub http_events: u64
+    pub nrb_records: u64
     pub unique_flows: u64
     pub packets_capped: bool
 }
@@ -222,6 +230,7 @@ pub struct ScanReport {
     pub dns: Vec<DnsRecord>
     pub tls: Vec<TlsHello>
     pub http: Vec<HttpEvent>
+    pub names: Vec<NrbEntry>
     pub alerts: Vec<Alert>
     pub warnings: Vec<str>
 }
@@ -239,11 +248,13 @@ pub fn empty_stats(file_size: u64) -> ParseStats {
         tcp_packets: 0u64
         udp_packets: 0u64
         vlan_packets: 0u64
+        quic_packets: 0u64
         dns_records: 0u64
         dns_loops_blocked: 0u64
         ipv6_ext_blocks: 0u64
         tls_hellos: 0u64
         http_events: 0u64
+        nrb_records: 0u64
         unique_flows: 0u64
         packets_capped: false
     }

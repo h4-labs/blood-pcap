@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:;">
-<title>blood-pcap v0.1.0 — Offline Zero-Import PCAP/PCAPNG Workbench</title>
+<title>blood-pcap v0.2.0 — Offline Zero-Import PCAP/PCAPNG Workbench</title>
 <style>
   :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --fg:#e6edf3; --dim:#8b949e; --ok:#3fb950; --warn:#d29922; --blue:#58a6ff; }
   * { box-sizing:border-box; }
@@ -41,7 +41,7 @@
 </head>
 <body>
 <header>
-  <div class="brand">blood-pcap <span class="badge">v0.1.0</span> <span class="badge ok" id="wasmBadge">loading wasm...</span></div>
+  <div class="brand">blood-pcap <span class="badge">v0.2.0</span> <span class="badge ok" id="wasmBadge">loading wasm...</span></div>
   <div><span class="badge">0 WASM imports</span> <span class="badge">caps: [] core</span> <span class="badge">100% offline</span></div>
 </header>
 <main>
@@ -133,7 +133,18 @@ Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlo
     $("panel-dns").innerHTML = rep.dns.length ? `<table><thead><tr><th>Pkt</th><th>QName</th><th>Type</th><th>MaxLbl</th><th>Entropy</th><th>LoopBlk</th><th>Answers</th></tr></thead><tbody>${rep.dns.slice(0,400).map(d=>`<tr><td>${d.packet}</td><td>${esc(d.qname)}</td><td>${d.qtype}</td><td>${d.max_label_len}</td><td>${Number(d.entropy).toFixed(2)}</td><td>${d.loop_blocked?"BLOCKED":"ok"}</td><td>${esc((d.answers||[]).join(", "))}</td></tr>`).join("")}</tbody></table>` : `<div class="status">No DNS records.</div>`;
     $("panel-tls").innerHTML = rep.tls.length ? `<table><thead><tr><th>Pkt</th><th>Role</th><th>Ver</th><th>SNI</th><th>ALPN</th><th>JA4</th><th>Weak</th></tr></thead><tbody>${rep.tls.slice(0,400).map(t=>`<tr><td>${t.packet}</td><td>${t.is_server?"server":"client"}</td><td>${esc(t.version)}</td><td>${esc(t.sni)}</td><td>${esc(t.alpn)}</td><td><code>${esc(t.ja4)}</code></td><td>${t.weak?esc(t.weak_reason):"ok"}</td></tr>`).join("")}</tbody></table>` : `<div class="status">No TLS handshakes.</div>`;
     $("panel-http").innerHTML = rep.http.length ? `<table><thead><tr><th>Pkt</th><th>Method/Status</th><th>Host</th><th>Target (redacted)</th><th>User-Agent</th><th>Cred Hint</th></tr></thead><tbody>${rep.http.slice(0,400).map(h=>`<tr><td>${h.packet}</td><td>${esc(h.method_or_status)}</td><td>${esc(h.host)}</td><td>${esc(h.target)}</td><td>${esc(h.user_agent)}</td><td>${h.credential_hint?esc(h.credential_kind):"no"}</td></tr>`).join("")}</tbody></table>` : `<div class="status">No cleartext HTTP.</div>`;
-    $("panel-alerts").innerHTML = rep.alerts.length ? `<table><thead><tr><th>Sev</th><th>Rule</th><th>Pkt</th><th>Src</th><th>Dst</th><th>Message</th><th>Evidence</th></tr></thead><tbody>${rep.alerts.map(a=>`<tr><td><span class="sev ${esc(a.severity)}">${esc(a.severity)}</span></td><td>${esc(a.rule_id)}</td><td>${a.packet}</td><td>${esc(a.src_ip)}</td><td>${esc(a.dst_ip)}</td><td>${esc(a.message)}</td><td>${esc(a.evidence)}</td></tr>`).join("")}</tbody></table>` : `<div class="status">No alerts triggered.</div>`;
+    const sevRank = s => ({ informational:0, low:1, medium:2, high:3, critical:4 })[s] ?? 0;
+    const renderAlerts = (minS, q) => {
+      const ql = q.trim().toLowerCase();
+      const rows = rep.alerts.filter(a => sevRank(a.severity) >= minS && (!ql || `${a.rule_id} ${a.message} ${a.src_ip} ${a.dst_ip}`.toLowerCase().includes(ql)));
+      const tb = $("alertsBody");
+      if (tb) tb.innerHTML = rows.map(a=>`<tr><td><span class="sev ${esc(a.severity)}">${esc(a.severity)}</span></td><td>${esc(a.rule_id)}</td><td>${a.packet}</td><td>${esc(a.src_ip)}</td><td>${esc(a.dst_ip)}</td><td>${esc(a.message)}</td><td>${esc(a.evidence)}</td></tr>`).join("") || `<tr><td colspan="7" style="color:var(--dim)">No alerts match the active filter.</td></tr>`;
+    };
+    $("panel-alerts").innerHTML = rep.alerts.length ? `<div class="toolbar"><input id="alertQ" placeholder="Filter rule, IP, message..." style="background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit;min-width:260px"><select id="alertSev" style="background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit"><option value="0">All severities</option><option value="2">Medium+</option><option value="3">High+</option><option value="4">Critical only</option></select></div><table><thead><tr><th>Sev</th><th>Rule</th><th>Pkt</th><th>Src</th><th>Dst</th><th>Message</th><th>Evidence</th></tr></thead><tbody id="alertsBody"></tbody></table>` : `<div class="status">No alerts triggered.</div>`;
+    if (rep.alerts.length) {
+      const ap = () => renderAlerts(Number($("alertSev").value), $("alertQ").value);
+      $("alertQ").oninput = ap; $("alertSev").onchange = ap; ap();
+    }
 
     $("panel-export").innerHTML = `<div class="toolbar"><button class="btn" data-fmt="json">JSON</button><button class="btn" data-fmt="jsonl">Flows JSONL</button><button class="btn" data-fmt="csv">CSV (CWE-1236 Safe)</button><button class="btn" data-fmt="sarif">SARIF 2.1.0</button><button class="btn" data-fmt="timeline">Timeline MD</button><button class="btn" id="dlBtn">Download</button></div><pre class="out" id="exportOut">Select an export format above.</pre>`;
     let cur = { fmt: "json", text: "" };

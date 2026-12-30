@@ -1,6 +1,6 @@
 // Pure data model for blood-pcap (deps: [], caps: []).
 
-pub const VERSION: str = "0.1.0"
+pub const VERSION: str = "0.2.0"
 
 @derive(Copy, Eq, Show)
 pub enum Severity {
@@ -9,6 +9,27 @@ pub enum Severity {
     Medium
     High
     Critical
+}
+
+pub fn severity_rank(s: Severity) -> u8 {
+    match s {
+        .Informational => 0u8
+        .Low => 1u8
+        .Medium => 2u8
+        .High => 3u8
+        .Critical => 4u8
+    }
+}
+
+pub fn parse_severity(s: str) -> Severity {
+    let low = std.text.ascii_lower_str(s.trim())
+    match low {
+        "critical" => .Critical
+        "high" => .High
+        "medium" => .Medium
+        "low" => .Low
+        _ => .Informational
+    }
 }
 
 pub fn severity_str(s: Severity) -> str {

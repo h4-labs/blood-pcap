@@ -15,10 +15,11 @@ fn usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  blood-pcap dns <FILE.pcap|pcapng> [--format dns|json]")
     std.sys.Stdio.eprintln("  blood-pcap tls <FILE.pcap|pcapng> [--format tls|json]")
     std.sys.Stdio.eprintln("  blood-pcap http <FILE.pcap|pcapng> [--format http|json]")
-    std.sys.Stdio.eprintln("  blood-pcap detect <FILE.pcap|pcapng> [--format summary|json|sarif|timeline]")
+    std.sys.Stdio.eprintln("  blood-pcap detect <FILE.pcap|pcapng> [--tag TAG] [--min-severity LVL] [--format summary|json|sarif|timeline]")
     std.sys.Stdio.eprintln("  blood-pcap timeline <FILE.pcap|pcapng>")
     std.sys.Stdio.eprintln("  blood-pcap verify-models")
     std.sys.Stdio.eprintln("  blood-pcap rules [--format json]")
+    std.sys.Stdio.eprintln("  blood-pcap tags [--format json]")
     std.sys.Stdio.eprintln("  blood-pcap explain <RULE_ID>")
     std.sys.Stdio.eprintln("  blood-pcap mcp")
     std.sys.Stdio.eprintln("  blood-pcap version")
@@ -76,6 +77,14 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         }
         return 0u8
     }
+    if cmd == "tags" {
+        let as_json = args.len() >= 3u64 && args[1] == "--format" && args[2] == "json"
+        let _ = try { write_stdout_str("${emit_tags_summary(as_json)}")? } catch { std.sys.IoError { .. } => return 1u8 }
+        if as_json {
+            let _ = try { write_stdout_str("\n")? } catch { std.sys.IoError { .. } => return 1u8 }
+        }
+        return 0u8
+    }
     if cmd == "explain" {
         if args.len() < 2u64 {
             std.sys.Stdio.eprintln("blood-pcap: explain requires <RULE_ID>")
@@ -110,12 +119,20 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         _ => "json"
     }
     let opts = default_options()
+    let tag_filter = ""
+    let min_sev: u8 = 0u8
     let idx: u64 = 1u64
     loop {
         if idx >= args.len() { break }
         let a = args[idx].clone()
         if (a == "--format" || a == "-f") && idx + 1u64 < args.len() {
             fmt = args[idx + 1u64].clone()
+            idx += 2u64
+        } else if a == "--tag" && idx + 1u64 < args.len() {
+            tag_filter = std.text.ascii_lower_str(args[idx + 1u64].trim())
+            idx += 2u64
+        } else if a == "--min-severity" && idx + 1u64 < args.len() {
+            min_sev = severity_rank(parse_severity(args[idx + 1u64]))
             idx += 2u64
         } else if a == "--max-packets" && idx + 1u64 < args.len() {
             let mp = try { std.num.parse_u64(args[idx + 1u64])? } catch { std.Malformed { .. } => opts.max_packets, std.Overflow { .. } => opts.max_packets }
@@ -138,6 +155,23 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         return 1u8
     } }
     let report = parse_capture_bytes(raw.view_of(), file_path, opts)
+    if tag_filter.len() > 0u64 || min_sev > 0u8 {
+        let kept: Vec<Alert> = []
+        for a in report.alerts {
+            if severity_rank(a.severity) < min_sev { continue }
+            if tag_filter.len() > 0u64 {
+                let matched_t = match find_rule_doc(a.rule_id) {
+                    .Some(d) => for tg in d.mitre_tags {
+                        if std.text.ascii_lower_str(tg).contains(tag_filter) { break true }
+                    } else { false }
+                    .None => false
+                }
+                if !matched_t { continue }
+            }
+            kept.push(a.clone())
+        }
+        report.alerts = kept
+    }
     match render_report(report, fmt) {
         .Ok(s) => {
             let _ = try { write_stdout_str(s)? } catch { std.sys.IoError { .. } => return 1u8 }

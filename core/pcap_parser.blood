@@ -253,6 +253,19 @@ fn dissect_packet(
     let tcp_flags: u8 = 0u8
     let payload_off = l4_end
     let app_hint = ""
+    if ip_proto == 6u8 || ip_proto == 17u8 {
+        app_hint = match if src_port < dst_port { src_port } else { dst_port } {
+            22u16 => "SSH"
+            88u16 => "Kerberos"
+            389u16 => "LDAP"
+            445u16 => "SMB"
+            636u16 => "LDAPS"
+            3389u16 => "RDP"
+            5985u16 => "WinRM"
+            5986u16 => "WinRM-TLS"
+            _ => ""
+        }
+    }
 
     if ip_proto == 6u8 { // TCP
         if l4_off + 20u64 > l4_end { report.stats.truncated_packets += 1u64; return }

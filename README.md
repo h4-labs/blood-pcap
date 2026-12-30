@@ -1,6 +1,6 @@
 # blood-pcap
 
-Zero-authority PCAP / PCAPNG packet parser, flow aggregator, DNS tunneling & compression-loop guard, TLS **JA4** fingerprinter, credential-redacting HTTP inspector, and network threat detector written in pure **Blood `0.0.27`** (`3,282` LOC, `deps: []`, `caps: []` core).
+Zero-authority PCAP / PCAPNG packet parser, flow aggregator, DNS tunneling & compression-loop guard, TLS **JA4** fingerprinter, credential-redacting HTTP inspector, MITRE ATT&CK tag filter, and network threat detector written in pure **Blood `0.0.27`** (`3,406` LOC, `deps: []`, `caps: []` core).
 
 ## Why this architecture is unique
 
@@ -21,13 +21,13 @@ Zero-authority PCAP / PCAPNG packet parser, flow aggregator, DNS tunneling & com
 
 > **Note:** Blood `0.0.27` is pre-alpha and `blood-pcap` is pre-1.0 (`v0.x`). Pure-Blood SHA-256 (`core/sha256.blood`) is used solely for non-secret JA4 fingerprinting and deterministic SipHash key seeding — not for secret cryptography.
 
-## Verified metrics (`v0.1.0`)
+## Verified metrics (`v0.2.0`)
 
 | Metric | Value |
 | --- | --- |
-| Codebase size | `3,282` LOC pure Blood (`core/`, `cli/`, `wasm/`) |
-| Release binary (`blood-pcap`) | `494,664 B` (`483 KiB`), ELF64 PIE stripped, `libc.so.6` only |
-| WebAssembly (`blood-pcap.wasm`) | `309,810 B` raw / `113,535 B` gzip `-9`, **0 host imports**, reproducible SHA-256 `b4a1300de455104ea2a6a120005aaf4e091b6d626b78e6ea2ddb0adc9f5bb682` |
+| Codebase size | `3,406` LOC pure Blood (`core/`, `cli/`, `wasm/`) |
+| Release binary (`blood-pcap`) | `511,944 B` (`500 KiB`), ELF64 PIE stripped, `libc.so.6` only |
+| WebAssembly (`blood-pcap.wasm`) | `307,316 B` raw, **0 host imports**, reproducible SHA-256 `9ce21e09fdf90942fb18e2afa982bc01204cd0d21f8de9caea776b54c047d6e1` |
 | Compiler checks (`blood check`, `blood lint`) | `ok: check`, **`0` lint findings** |
 | Unit, formal model, and property tests | `10/10` pass (`blood test`) + `2/2` × `50` seeds (`100` cases) |
 | Coverage-guided fuzzing (`blood test --fuzz 3s`) | `50,592` cases (`2,516` parser + `48,076` CSV; `0` crashes, `0` hangs) |
@@ -43,7 +43,8 @@ blood build main --release -o blood-pcap
 
 # Inspect, detect threats, extract JA4 / DNS / redacted HTTP, or export SARIF/CSV/timeline
 ./blood-pcap info capture.pcapng --format summary
-./blood-pcap detect capture.pcap --format sarif
+./blood-pcap detect capture.pcap --tag attack.t1071 --min-severity medium --format sarif
+./blood-pcap tags
 ./blood-pcap tls capture.pcapng
 ./blood-pcap dns capture.pcap
 ./blood-pcap http capture.pcap

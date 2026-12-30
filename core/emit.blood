@@ -237,7 +237,12 @@ pub fn emit_sarif(r: ScanReport) -> str {
         push_json_str(mut out, d.description)
         out.push_str("},\"help\":{\"text\":")
         push_json_str(mut out, d.remediation)
-        out.push_str("}}")
+        out.push_str("},\"properties\":{\"tags\":[")
+        for ti in 0u64..d.mitre_tags.len() {
+            if ti > 0u64 { out.push_byte(44u8) }
+            push_json_str(mut out, d.mitre_tags[ti])
+        }
+        out.push_str("]}}")
     }
     out.push_str("]}},\"results\":[")
     for i in 0u64..r.alerts.len() {
@@ -257,7 +262,17 @@ pub fn emit_sarif(r: ScanReport) -> str {
         push_json_str(mut out, a.message)
         out.push_str("},\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":")
         push_json_str(mut out, r.source_name)
-        out.push_str("},\"region\":{\"byteOffset\":${a.file_offset}}}}]}")
+        out.push_str("},\"region\":{\"byteOffset\":${a.file_offset}}}}],\"properties\":{\"tags\":[")
+        match find_rule_doc(a.rule_id) {
+            .Some(d) => {
+                for ti in 0u64..d.mitre_tags.len() {
+                    if ti > 0u64 { out.push_byte(44u8) }
+                    push_json_str(mut out, d.mitre_tags[ti])
+                }
+            }
+            .None => {}
+        }
+        out.push_str("]}}")
     }
     out.push_str("]}]}")
     std.text.from_utf8_lossy(out.view_of())
@@ -425,8 +440,49 @@ pub fn emit_rules_json() -> str {
         push_json_str(mut out, d.description)
         out.push_str(",\"remediation\":")
         push_json_str(mut out, d.remediation)
-        out.push_byte(125u8)
+        out.push_str(",\"tags\":[")
+        for ti in 0u64..d.mitre_tags.len() {
+            if ti > 0u64 { out.push_byte(44u8) }
+            push_json_str(mut out, d.mitre_tags[ti])
+        }
+        out.push_str("]}")
     }
     out.push_str("]}")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn emit_tags_summary(as_json: bool) -> str {
+    let key = derive_sip_key(std.bytes.of_str("blood-pcap-tags").view_of())
+    let counts: std.SecureMap<str, u64> = std.SecureMap.with_key(key)
+    let order: Vec<str> = []
+    let docs = builtin_rule_docs()
+    for d in docs {
+        for tg in d.mitre_tags {
+            let k = std.text.ascii_lower_str(tg)
+            let cur_opt: Option<u64> = try { .Some(counts.get(k.clone())?) } catch { std.NotFound { .. } => .None }
+            match cur_opt {
+                .Some(c) => { let _ = counts.insert(k, c + 1u64) }
+                .None => { let _ = counts.insert(k.clone(), 1u64); order.push(k) }
+            }
+        }
+    }
+    let out = std.bytes.Bytes.with_capacity(1024u64)
+    if as_json {
+        out.push_str("{\"tags\":[")
+        for i in 0u64..order.len() {
+            if i > 0u64 { out.push_byte(44u8) }
+            let k = order[i]
+            let c = try { counts.get(k.clone())? } catch { std.NotFound { .. } => 0u64 }
+            out.push_str("{\"tag\":")
+            push_json_str(mut out, k)
+            out.push_str(",\"rules\":${c}}")
+        }
+        out.push_str("]}")
+    } else {
+        for k in order {
+            let c = try { counts.get(k.clone())? } catch { std.NotFound { .. } => 0u64 }
+            out.push_str("${k}: ${c} rule(s)\n")
+        }
+    }
     std.text.from_utf8_lossy(out.view_of())
 }

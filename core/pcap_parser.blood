@@ -339,12 +339,64 @@ fn dissect_packet(
                     .None => {}
                 }
             }
+        } else if proto_name == "UDP" && payload.len() >= 12u64 && (src_port == 5355u16 || dst_port == 5355u16 || src_port == 137u16 || dst_port == 137u16) && (payload[2] & 0x80u8) != 0u8 {
+            app_hint = if src_port == 5355u16 || dst_port == 5355u16 { "LLMNR" } else { "NBNS" }
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-013"
+                severity: .High
+                packet_index: pkt_idx
+                file_offset: file_off
+                timestamp: ts_str.clone()
+                src_ip: src_ip.clone()
+                dst_ip: dst_ip.clone()
+                message: "${app_hint} response observed (possible coercion/poisoning vector)"
+                evidence: "sport=${src_port} dport=${dst_port}"
+            })
         } else if proto_name == "UDP" && payload.len() >= 6u64 && (src_port == 443u16 || dst_port == 443u16 || src_port == 8443u16 || dst_port == 8443u16) && (payload[0] & 0x80u8) != 0u8 {
             let qver = read_u32_be(payload, 1u64) ?? 0u32
             if qver == 0x00000001u32 || qver == 0x6B3343CFu32 {
                 app_hint = "QUIC"
                 report.stats.quic_packets += 1u64
             }
+        } else if proto_name == "TCP" && payload.len() >= 24u64 && payload[0] == 0x50u8 && payload[1] == 0x52u8 && payload[2] == 0x49u8 && payload[3] == 0x20u8 && payload[4] == 0x2Au8 && payload[5] == 0x20u8 && payload[6] == 0x48u8 && payload[7] == 0x54u8 && payload[8] == 0x54u8 && payload[9] == 0x50u8 && payload[10] == 0x2Fu8 && payload[11] == 0x32u8 && payload[12] == 0x2Eu8 && payload[13] == 0x30u8 {
+            app_hint = "HTTP/2-h2c"
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-014"
+                severity: .Medium
+                packet_index: pkt_idx
+                file_offset: file_off
+                timestamp: ts_str.clone()
+                src_ip: src_ip.clone()
+                dst_ip: dst_ip.clone()
+                message: "Cleartext HTTP/2 (h2c) preface detected outside TLS"
+                evidence: "PRI * HTTP/2.0"
+            })
+        } else if proto_name == "TCP" && (src_port == 6379u16 || dst_port == 6379u16) && payload.len() >= 6u64 && ((payload[0] == 0x41u8 || payload[0] == 0x61u8) && (payload[1] == 0x55u8 || payload[1] == 0x75u8) && (payload[2] == 0x54u8 || payload[2] == 0x74u8) && (payload[3] == 0x48u8 || payload[3] == 0x68u8) && payload[4] == 0x20u8) {
+            app_hint = "Redis"
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-015"
+                severity: .Critical
+                packet_index: pkt_idx
+                file_offset: file_off
+                timestamp: ts_str.clone()
+                src_ip: src_ip.clone()
+                dst_ip: dst_ip.clone()
+                message: "Cleartext Redis AUTH command observed (value redacted)"
+                evidence: "AUTH [REDACTED]"
+            })
+        } else if proto_name == "TCP" && (src_port == 25u16 || dst_port == 25u16 || src_port == 587u16 || dst_port == 587u16) && payload.len() >= 10u64 && ((payload[0] == 0x41u8 || payload[0] == 0x61u8) && (payload[1] == 0x55u8 || payload[1] == 0x75u8) && (payload[2] == 0x54u8 || payload[2] == 0x74u8) && (payload[3] == 0x48u8 || payload[3] == 0x68u8) && payload[4] == 0x20u8) {
+            app_hint = "SMTP"
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-015"
+                severity: .Critical
+                packet_index: pkt_idx
+                file_offset: file_off
+                timestamp: ts_str.clone()
+                src_ip: src_ip.clone()
+                dst_ip: dst_ip.clone()
+                message: "Cleartext SMTP AUTH command observed (value redacted)"
+                evidence: "SMTP AUTH [REDACTED]"
+            })
         } else if proto_name == "TCP" && payload.len() >= 8u64 && (src_port == 445u16 || dst_port == 445u16 || src_port == 139u16 || dst_port == 139u16) && payload[0] == 0x00u8 && payload[4] == 0xFFu8 && payload[5] == 0x53u8 && payload[6] == 0x4Du8 && payload[7] == 0x42u8 {
             app_hint = "SMBv1"
             report.alerts.push(Alert {

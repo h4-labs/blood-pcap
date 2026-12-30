@@ -348,3 +348,25 @@ test "v0.3.0 pcapng nrb, quic, smbv1, ftp redaction, ssh1, and port app hints" {
     let has_rdp = for f in rep.flows { if f.app_proto == "RDP" { break true } } else { false }
     assert has_011 && has_012 && has_rdp
 }
+
+test "v0.4.0 llmnr/nbtns, h2c preface, and redis/smtp auth redaction" {
+    let llmnr_resp = build_eth_ipv4_udp([10u8, 0u8, 0u8, 8u8], [10u8, 0u8, 0u8, 1u8], 5355u16, 54000u16, [0x00u8, 0x01u8, 0x80u8, 0x00u8, 0u8, 1u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8])
+    let nbtns_resp = build_eth_ipv4_udp([10u8, 0u8, 0u8, 8u8], [10u8, 0u8, 0u8, 1u8], 137u16, 137u16, [0x00u8, 0x02u8, 0x85u8, 0x00u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8])
+    let h2c_pkt = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 1u8], [10u8, 0u8, 0u8, 9u8], 52000u16, 8080u16, 0x18u8, std.bytes.of_str("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n").view_of())
+    let redis_pkt = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 1u8], [10u8, 0u8, 0u8, 10u8], 52001u16, 6379u16, 0x18u8, std.bytes.of_str("AUTH SuperRedisPass!\r\n").view_of())
+    let smtp_pkt = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 1u8], [10u8, 0u8, 0u8, 11u8], 52002u16, 587u16, 0x18u8, std.bytes.of_str("AUTH PLAIN dXNlcjpzZWNyZXQ=\r\n").view_of())
+    let cap = wrap_pcap(1u32, [llmnr_resp, nbtns_resp, h2c_pkt, redis_pkt, smtp_pkt], [1700000200u32, 1700000201u32, 1700000202u32, 1700000203u32, 1700000204u32])
+    let rep = parse_capture_bytes(cap.view_of(), "v040.pcap", default_options())
+    let js = emit_report_json(rep)
+    assert !js.contains("SuperRedisPass")
+    assert !js.contains("dXNlcjpzZWNyZXQ=")
+    let cnt_013: u64 = 0u64
+    let cnt_014: u64 = 0u64
+    let cnt_015: u64 = 0u64
+    for a in rep.alerts {
+        if a.rule_id == "PCAP-SEC-013" { cnt_013 += 1u64 }
+        if a.rule_id == "PCAP-SEC-014" { cnt_014 += 1u64 }
+        if a.rule_id == "PCAP-SEC-015" { cnt_015 += 1u64 }
+    }
+    assert cnt_013 == 2u64 && cnt_014 == 1u64 && cnt_015 == 2u64
+}

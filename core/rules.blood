@@ -109,6 +109,33 @@ pub fn builtin_rule_docs() -> Vec<RuleDoc> {
             mitre_tags: ["attack.credential-access", "attack.t1040", "cleartext"]
             description: "Unencrypted FTP PASS/USER command or deprecated SSH-1.x protocol banner observed (secret values are redacted)."
             remediation: "Rotate exposed credentials, migrate FTP to SFTP/FTPS, and enforce SSH-2.0 only."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-013"
+            title: "LLMNR / NBT-NS Response (Coercion / Poisoning Vector)"
+            severity: .High
+            category: "credential-access"
+            mitre_tags: ["attack.credential-access", "attack.t1557.001"]
+            description: "Link-local LLMNR (UDP/5355) or NetBIOS Name Service (UDP/137) response packet observed, commonly leveraged for NTLM relay/poisoning."
+            remediation: "Disable LLMNR and NetBIOS over TCP/IP via Group Policy and enforce DNS with SMB/LDAP signing."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-014"
+            title: "Cleartext HTTP/2 (h2c) Connection Preface"
+            severity: .Medium
+            category: "crypto-hygiene"
+            mitre_tags: ["crypto-hygiene", "cwe-319"]
+            description: "Unencrypted HTTP/2 prior-knowledge preface ('PRI * HTTP/2.0') observed outside TLS."
+            remediation: "Enforce HTTP/2 over TLS 1.2+/1.3 (ALPN h2) for non-loopback traffic."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-015"
+            title: "Cleartext Redis or SMTP Authentication"
+            severity: .Critical
+            category: "credential-access"
+            mitre_tags: ["attack.credential-access", "attack.t1040", "cleartext", "secret"]
+            description: "Unencrypted Redis AUTH or SMTP AUTH PLAIN/LOGIN command detected on the wire (secret values are redacted)."
+            remediation: "Rotate exposed credentials immediately and enforce TLS (rediss://, SMTPS/STARTTLS) with network segmentation."
         }
     ]
 }

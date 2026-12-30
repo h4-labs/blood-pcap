@@ -1,0 +1,29 @@
+// Unified pure-Blood facade for blood-pcap (deps: [], caps: []).
+
+pub fn render_report(report: ScanReport, fmt: str) -> Result<str, str> {
+    let f = std.text.ascii_lower_str(fmt.trim())
+    match f {
+        "summary" => .Ok(emit_summary(report))
+        "text" => .Ok(emit_summary(report))
+        "json" => .Ok(emit_report_json(report))
+        "jsonl" => .Ok(emit_flows_jsonl(report))
+        "flows" => .Ok(emit_flows_jsonl(report))
+        "csv" => .Ok(emit_csv(report))
+        "sarif" => .Ok(emit_sarif(report))
+        "dns" => .Ok(emit_dns_json(report))
+        "tls" => .Ok(emit_tls_json(report))
+        "http" => .Ok(emit_http_json(report))
+        "timeline" => .Ok(emit_timeline_md(report))
+        "md" => .Ok(emit_timeline_md(report))
+        _ => .Err("unsupported format '$fmt' (expected summary|json|jsonl|csv|sarif|dns|tls|http|timeline)")
+    }
+}
+
+pub fn analyze_pcap_single(bytes: [u8], source_name: str, fmt: str) -> str {
+    let opts = default_options()
+    let report = parse_capture_bytes(bytes, source_name, opts)
+    match render_report(report, fmt) {
+        .Ok(s) => s
+        .Err(e) => "{\"error\":\"$e\"}"
+    }
+}

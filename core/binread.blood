@@ -1,0 +1,249 @@
+// Bounds-safe binary readers, IP/MAC/timestamp formatters, and SipKey derivation (deps: [], caps: []).
+
+pub fn read_u16_le(data: [u8], off: u64) -> Option<u16> {
+    if off > data.len() || 2u64 > data.len() - off {
+        return .None
+    }
+    let v = data[off].to_u16() | (data[off + 1u64].to_u16() << 8u16)
+    .Some(v)
+}
+
+pub fn read_u16_be(data: [u8], off: u64) -> Option<u16> {
+    if off > data.len() || 2u64 > data.len() - off {
+        return .None
+    }
+    let v = (data[off].to_u16() << 8u16) | data[off + 1u64].to_u16()
+    .Some(v)
+}
+
+pub fn read_u32_le(data: [u8], off: u64) -> Option<u32> {
+    if off > data.len() || 4u64 > data.len() - off {
+        return .None
+    }
+    let v = data[off].to_u32()
+        | (data[off + 1u64].to_u32() << 8u32)
+        | (data[off + 2u64].to_u32() << 16u32)
+        | (data[off + 3u64].to_u32() << 24u32)
+    .Some(v)
+}
+
+pub fn read_u32_be(data: [u8], off: u64) -> Option<u32> {
+    if off > data.len() || 4u64 > data.len() - off {
+        return .None
+    }
+    let v = (data[off].to_u32() << 24u32)
+        | (data[off + 1u64].to_u32() << 16u32)
+        | (data[off + 2u64].to_u32() << 8u32)
+        | data[off + 3u64].to_u32()
+    .Some(v)
+}
+
+pub fn read_u16_e(data: [u8], off: u64, le: bool) -> Option<u16> {
+    if le { read_u16_le(data, off) } else { read_u16_be(data, off) }
+}
+
+pub fn read_u32_e(data: [u8], off: u64, le: bool) -> Option<u32> {
+    if le { read_u32_le(data, off) } else { read_u32_be(data, off) }
+}
+
+pub fn hex_nibble_lower(v: u8) -> u8 {
+    let n = v & 0x0Fu8
+    if n < 10u8 { 48u8 + n } else { 87u8 + n }
+}
+
+pub fn hex_nibble_upper(v: u8) -> u8 {
+    let n = v & 0x0Fu8
+    if n < 10u8 { 48u8 + n } else { 55u8 + n }
+}
+
+pub fn push_hex_byte_lower(mut out: std.bytes.Bytes, b: u8) {
+    out.push_byte(hex_nibble_lower((b >> 4u8) & 0x0Fu8))
+    out.push_byte(hex_nibble_lower(b & 0x0Fu8))
+}
+
+pub fn push_hex_byte_upper(mut out: std.bytes.Bytes, b: u8) {
+    out.push_byte(hex_nibble_upper((b >> 4u8) & 0x0Fu8))
+    out.push_byte(hex_nibble_upper(b & 0x0Fu8))
+}
+
+pub fn hex_u16_lower(v: u16) -> str {
+    let out = std.bytes.Bytes.with_capacity(4u64)
+    push_hex_byte_lower(mut out, ((v >> 8u16) & 0xFFu16).to_u8())
+    push_hex_byte_lower(mut out, (v & 0xFFu16).to_u8())
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn hex_u32_lower(v: u32) -> str {
+    let out = std.bytes.Bytes.with_capacity(8u64)
+    push_hex_byte_lower(mut out, ((v >> 24u32) & 0xFFu32).to_u8())
+    push_hex_byte_lower(mut out, ((v >> 16u32) & 0xFFu32).to_u8())
+    push_hex_byte_lower(mut out, ((v >> 8u32) & 0xFFu32).to_u8())
+    push_hex_byte_lower(mut out, (v & 0xFFu32).to_u8())
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn fmt_mac(data: [u8], off: u64) -> str {
+    if off > data.len() || 6u64 > data.len() - off {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(17u64)
+    for i in 0u64..6u64 {
+        if i > 0u64 { out.push_byte(58u8) }
+        push_hex_byte_lower(mut out, data[off + i])
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn fmt_ipv4(data: [u8], off: u64) -> str {
+    if off > data.len() || 4u64 > data.len() - off {
+        return ""
+    }
+    "${data[off]}.${data[off + 1u64]}.${data[off + 2u64]}.${data[off + 3u64]}"
+}
+
+pub fn fmt_ipv6(data: [u8], off: u64) -> str {
+    if off > data.len() || 16u64 > data.len() - off {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(40u64)
+    for i in 0u64..8u64 {
+        if i > 0u64 { out.push_byte(58u8) }
+        let hi = data[off + i * 2u64]
+        let lo = data[off + i * 2u64 + 1u64]
+        let w = (hi.to_u16() << 8u16) | lo.to_u16()
+        if w >= 0x1000u16 {
+            out.push_byte(hex_nibble_lower(((w >> 12u16) & 0xFu16).to_u8()))
+        }
+        if w >= 0x0100u16 {
+            out.push_byte(hex_nibble_lower(((w >> 8u16) & 0xFu16).to_u8()))
+        }
+        if w >= 0x0010u16 {
+            out.push_byte(hex_nibble_lower(((w >> 4u16) & 0xFu16).to_u8()))
+        }
+        out.push_byte(hex_nibble_lower((w & 0xFu16).to_u8()))
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn is_raw_ipv4_literal(s: str) -> bool {
+    let parts = s.trim().split(".")
+    if parts.len() != 4u64 { return false }
+    for p in parts {
+        let t = p.trim()
+        if t.len() == 0u64 || t.len() > 3u64 { return false }
+        let n = try { std.num.parse_u64(t)? } catch { std.Malformed { .. } => return false, std.Overflow { .. } => return false }
+        if n > 255u64 { return false }
+    }
+    true
+}
+
+fn push_pad2(mut out: std.bytes.Bytes, v: u64) {
+    let d1 = (v / 10u64) % 10u64
+    let d0 = v % 10u64
+    out.push_byte((48u64 + d1).to_u8())
+    out.push_byte((48u64 + d0).to_u8())
+}
+
+fn push_pad4(mut out: std.bytes.Bytes, v: u64) {
+    out.push_byte((48u64 + (v / 1000u64) % 10u64).to_u8())
+    out.push_byte((48u64 + (v / 100u64) % 10u64).to_u8())
+    out.push_byte((48u64 + (v / 10u64) % 10u64).to_u8())
+    out.push_byte((48u64 + v % 10u64).to_u8())
+}
+
+fn push_pad6(mut out: std.bytes.Bytes, v: u64) {
+    out.push_byte((48u64 + (v / 100000u64) % 10u64).to_u8())
+    out.push_byte((48u64 + (v / 10000u64) % 10u64).to_u8())
+    out.push_byte((48u64 + (v / 1000u64) % 10u64).to_u8())
+    out.push_byte((48u64 + (v / 100u64) % 10u64).to_u8())
+    out.push_byte((48u64 + (v / 10u64) % 10u64).to_u8())
+    out.push_byte((48u64 + v % 10u64).to_u8())
+}
+
+// Howard Hinnant civil-from-days algorithm (exact Gregorian UTC ISO-8601).
+pub fn format_unix_iso(ts_sec: u64, ts_nsec: u32) -> str {
+    let days = ts_sec / 86400u64
+    let sod = ts_sec % 86400u64
+    let z = days.to_i64() + 719468i64
+    let era = (if z >= 0i64 { z } else { z - 146096i64 }) / 146097i64
+    let doe = (z - era * 146097i64).to_u64()
+    let yoe = (doe - doe / 1460u64 + doe / 36524u64 - doe / 146096u64) / 365u64
+    let y = yoe.to_i64() + era * 400i64
+    let doy = doe - (365u64 * yoe + yoe / 4u64 - yoe / 100u64)
+    let mp = (5u64 * doy + 2u64) / 153u64
+    let d = doy - (153u64 * mp + 2u64) / 5u64 + 1u64
+    let m = if mp < 10u64 { mp + 3u64 } else { mp - 9u64 }
+    let year = if m <= 2u64 { y + 1i64 } else { y }
+    let hour = sod / 3600u64
+    let minute = (sod % 3600u64) / 60u64
+    let sec = sod % 60u64
+    let usec = (ts_nsec / 1000u32).to_u64() % 1000000u64
+    let y_u = if year >= 0i64 && year <= 9999i64 { year.to_u64() } else { 1970u64 }
+    let out = std.bytes.Bytes.with_capacity(28u64)
+    push_pad4(mut out, y_u)
+    out.push_byte(45u8)
+    push_pad2(mut out, m)
+    out.push_byte(45u8)
+    push_pad2(mut out, d)
+    out.push_byte(84u8)
+    push_pad2(mut out, hour)
+    out.push_byte(58u8)
+    push_pad2(mut out, minute)
+    out.push_byte(58u8)
+    push_pad2(mut out, sec)
+    out.push_byte(46u8)
+    push_pad6(mut out, usec)
+    out.push_byte(90u8)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn derive_sip_key(seed: [u8]) -> std.crypto.SipKey {
+    let sample_len = if seed.len() > 256u64 { 256u64 } else { seed.len() }
+    let digest = sha256_bytes(seed[0u64..sample_len])
+    let k: [u8; 16] = [
+        digest[0], digest[1], digest[2], digest[3],
+        digest[4], digest[5], digest[6], digest[7],
+        digest[8], digest[9], digest[10], digest[11],
+        digest[12], digest[13], digest[14], digest[15],
+    ]
+    std.crypto.SipKey.from_bytes(k)
+}
+
+pub fn is_printable_ascii(bytes: [u8]) -> bool {
+    for i in 0u64..bytes.len() {
+        let b = bytes[i]
+        if b < 32u8 || b > 126u8 {
+            return false
+        }
+    }
+    true
+}
+
+pub fn ascii_slice_lossy(data: [u8], start: u64, end_pos: u64) -> str {
+    let limit = if end_pos <= data.len() { end_pos } else { data.len() }
+    if start >= limit { return "" }
+    let out = std.bytes.Bytes.with_capacity(limit - start)
+    for i in start..limit {
+        let b = data[i]
+        if b >= 32u8 && b <= 126u8 {
+            out.push_byte(b)
+        } else if b == 9u8 || b == 10u8 || b == 13u8 {
+            out.push_byte(b)
+        } else {
+            out.push_byte(46u8)
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn tcp_flags_str(flags: u8) -> str {
+    let out = std.bytes.Bytes.with_capacity(8u64)
+    if (flags & 0x02u8) != 0u8 { out.push_byte(83u8) } // S
+    if (flags & 0x10u8) != 0u8 { out.push_byte(65u8) } // A
+    if (flags & 0x08u8) != 0u8 { out.push_byte(80u8) } // P
+    if (flags & 0x01u8) != 0u8 { out.push_byte(70u8) } // F
+    if (flags & 0x04u8) != 0u8 { out.push_byte(82u8) } // R
+    if (flags & 0x20u8) != 0u8 { out.push_byte(85u8) } // U
+    if out.len() == 0u64 { return "-" }
+    std.text.from_utf8_lossy(out.view_of())
+}

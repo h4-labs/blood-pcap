@@ -1,0 +1,229 @@
+// Pure data model for blood-pcap (deps: [], caps: []).
+
+pub const VERSION: str = "0.1.0"
+
+@derive(Copy, Eq, Show)
+pub enum Severity {
+    Informational
+    Low
+    Medium
+    High
+    Critical
+}
+
+pub fn severity_str(s: Severity) -> str {
+    match s {
+        .Informational => "informational"
+        .Low => "low"
+        .Medium => "medium"
+        .High => "high"
+        .Critical => "critical"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum CaptureFormat {
+    Unknown
+    Pcap
+    PcapNg
+}
+
+pub fn format_str(f: CaptureFormat) -> str {
+    match f {
+        .Unknown => "unknown"
+        .Pcap => "pcap"
+        .PcapNg => "pcapng"
+    }
+}
+
+@derive(Eq, Show)
+pub struct PacketMeta {
+    pub index: u64
+    pub ts_sec: u64
+    pub ts_nsec: u32
+    pub timestamp: str
+    pub orig_len: u32
+    pub cap_len: u32
+    pub link_type: u32
+    pub proto: str
+    pub src_ip: str
+    pub dst_ip: str
+    pub src_port: u16
+    pub dst_port: u16
+    pub tcp_flags: u8
+    pub payload_len: u64
+}
+
+@derive(Eq, Show)
+pub struct FlowRecord {
+    pub key: str
+    pub proto: str
+    pub src_ip: str
+    pub src_port: u16
+    pub dst_ip: str
+    pub dst_port: u16
+    pub packets: u64
+    pub bytes: u64
+    pub syn_count: u64
+    pub rst_count: u64
+    pub fin_count: u64
+    pub first_ts_sec: u64
+    pub first_ts_nsec: u32
+    pub last_ts_sec: u64
+    pub last_ts_nsec: u32
+    pub first_time: str
+    pub last_time: str
+    pub app_proto: str
+    pub iat_ms: Vec<u64>
+}
+
+@derive(Eq, Show)
+pub struct DnsRecord {
+    pub packet_index: u64
+    pub timestamp: str
+    pub src_ip: str
+    pub dst_ip: str
+    pub is_response: bool
+    pub tx_id: u16
+    pub rcode: u8
+    pub qname: str
+    pub qtype: u16
+    pub answers: Vec<str>
+    pub label_entropy: f64
+    pub max_label_len: u64
+    pub loop_blocked: bool
+}
+
+@derive(Eq, Show)
+pub struct TlsHello {
+    pub packet_index: u64
+    pub timestamp: str
+    pub src_ip: str
+    pub dst_ip: str
+    pub dst_port: u16
+    pub is_server: bool
+    pub legacy_version: u16
+    pub effective_version: u16
+    pub sni: str
+    pub alpn: str
+    pub cipher_count: u64
+    pub ext_count: u64
+    pub ja4: str
+    pub has_weak_cipher: bool
+    pub weak_reason: str
+}
+
+@derive(Eq, Show)
+pub struct HttpEvent {
+    pub packet_index: u64
+    pub timestamp: str
+    pub src_ip: str
+    pub dst_ip: str
+    pub src_port: u16
+    pub dst_port: u16
+    pub is_response: bool
+    pub method_or_status: str
+    pub host: str
+    pub target: str
+    pub user_agent: str
+    pub has_credential_hint: bool
+    pub credential_kind: str
+}
+
+@derive(Eq, Show)
+pub struct Alert {
+    pub rule_id: str
+    pub severity: Severity
+    pub packet_index: u64
+    pub file_offset: u64
+    pub timestamp: str
+    pub src_ip: str
+    pub dst_ip: str
+    pub message: str
+    pub evidence: str
+}
+
+@derive(Eq, Show)
+pub struct RuleDoc {
+    pub rule_id: str
+    pub title: str
+    pub severity: Severity
+    pub category: str
+    pub mitre_tags: Vec<str>
+    pub description: str
+    pub remediation: str
+}
+
+@derive(Eq, Show)
+pub struct ParseStats {
+    pub file_size: u64
+    pub total_packets: u64
+    pub truncated_packets: u64
+    pub malformed_blocks: u64
+    pub ipv4_packets: u64
+    pub ipv6_packets: u64
+    pub arp_packets: u64
+    pub icmp_packets: u64
+    pub tcp_packets: u64
+    pub udp_packets: u64
+    pub vlan_packets: u64
+    pub dns_records: u64
+    pub dns_loops_blocked: u64
+    pub ipv6_ext_blocks: u64
+    pub tls_hellos: u64
+    pub http_events: u64
+    pub unique_flows: u64
+    pub packets_capped: bool
+}
+
+@derive(Copy)
+pub struct AnalyzeOptions {
+    pub max_packets: u64
+    pub include_packets: bool
+}
+
+pub fn default_options() -> AnalyzeOptions {
+    AnalyzeOptions {
+        max_packets: 100000u64
+        include_packets: false
+    }
+}
+
+@derive(Eq, Show)
+pub struct ScanReport {
+    pub source_name: str
+    pub format: CaptureFormat
+    pub link_type: u32
+    pub snaplen: u32
+    pub stats: ParseStats
+    pub packets: Vec<PacketMeta>
+    pub flows: Vec<FlowRecord>
+    pub dns: Vec<DnsRecord>
+    pub tls: Vec<TlsHello>
+    pub http: Vec<HttpEvent>
+    pub alerts: Vec<Alert>
+    pub warnings: Vec<str>
+}
+
+pub fn empty_stats(file_size: u64) -> ParseStats {
+    ParseStats {
+        file_size: file_size
+        total_packets: 0u64
+        truncated_packets: 0u64
+        malformed_blocks: 0u64
+        ipv4_packets: 0u64
+        ipv6_packets: 0u64
+        arp_packets: 0u64
+        icmp_packets: 0u64
+        tcp_packets: 0u64
+        udp_packets: 0u64
+        vlan_packets: 0u64
+        dns_records: 0u64
+        dns_loops_blocked: 0u64
+        ipv6_ext_blocks: 0u64
+        tls_hellos: 0u64
+        http_events: 0u64
+        unique_flows: 0u64
+        packets_capped: false
+    }
+}

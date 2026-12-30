@@ -1,0 +1,432 @@
+// Output emitters for blood-pcap: summary, json, jsonl, csv (CWE-1236 safe), sarif, dns, tls, http, timeline.
+
+pub fn push_json_str(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte(34u8)
+    let b = std.bytes.of_str(s)
+    for i in 0u64..b.len() {
+        let ch = b[i]
+        match ch {
+            34u8 => out.push_str("\\\"")
+            92u8 => out.push_str("\\\\")
+            8u8 => out.push_str("\\b")
+            12u8 => out.push_str("\\f")
+            10u8 => out.push_str("\\n")
+            13u8 => out.push_str("\\r")
+            9u8 => out.push_str("\\t")
+            _ => {
+                if ch < 32u8 {
+                    out.push_str("\\u00")
+                    push_hex_byte_upper(mut out, ch)
+                } else {
+                    out.push_byte(ch)
+                }
+            }
+        }
+    }
+    out.push_byte(34u8)
+}
+
+pub fn csv_safe_cell(s: str) -> str {
+    let needs_prefix = false
+    if s.len() > 0u64 {
+        let b = std.bytes.of_str(s)
+        loop (i: u64 = 0u64) {
+            if i >= b.len() { break }
+            let ch = b[i]
+            if ch == 61u8 || ch == 43u8 || ch == 45u8 || ch == 64u8 || ch == 9u8 || ch == 13u8 {
+                needs_prefix = true
+                break
+            }
+            if ch > 32u8 { break }
+            continue(i + 1u64)
+        }
+    }
+    let val = if needs_prefix { "'$s" } else { s }
+    let out = std.bytes.Bytes.with_capacity(val.len() + 4u64)
+    out.push_byte(34u8)
+    let vb = std.bytes.of_str(val)
+    for i in 0u64..vb.len() {
+        let ch = vb[i]
+        if ch == 34u8 { out.push_str("\"\"") }
+        else if ch == 10u8 || ch == 13u8 { out.push_byte(32u8) }
+        else { out.push_byte(ch) }
+    }
+    out.push_byte(34u8)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn emit_summary(r: ScanReport) -> str {
+    let out = std.bytes.Bytes.with_capacity(2048u64)
+    out.push_str("blood-pcap ${VERSION} | ${r.source_name}\n")
+    out.push_str("Format: ${format_str(r.format)} linktype=${r.link_type} snaplen=${r.snaplen} size=${r.stats.file_size}B\n")
+    out.push_str("Packets: total=${r.stats.total_packets} ipv4=${r.stats.ipv4_packets} ipv6=${r.stats.ipv6_packets} tcp=${r.stats.tcp_packets} udp=${r.stats.udp_packets} icmp=${r.stats.icmp_packets} arp=${r.stats.arp_packets} vlan=${r.stats.vlan_packets} truncated=${r.stats.truncated_packets} bad_blocks=${r.stats.malformed_blocks}\n")
+    out.push_str("App: flows=${r.stats.unique_flows} dns=${r.stats.dns_records} (loops_blocked=${r.stats.dns_loops_blocked}) tls=${r.stats.tls_hellos} http=${r.stats.http_events} ipv6_ext_blocks=${r.stats.ipv6_ext_blocks}\n")
+    out.push_str("Alerts: ${r.alerts.len()}\n")
+    let limit = if r.alerts.len() > 40u64 { 40u64 } else { r.alerts.len() }
+    for i in 0u64..limit {
+        let a = r.alerts[i]
+        out.push_str("  [${severity_str(a.severity)}] ${a.rule_id} pkt=${a.packet_index} ${a.src_ip}->${a.dst_ip}: ${a.message}\n")
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn emit_report_json(r: ScanReport) -> str {
+    let out = std.bytes.Bytes.with_capacity(4096u64)
+    out.push_str("{\"schema\":\"blood-pcap-report/v1\",\"version\":")
+    push_json_str(mut out, VERSION)
+    out.push_str(",\"source\":")
+    push_json_str(mut out, r.source_name)
+    out.push_str(",\"format\":")
+    push_json_str(mut out, format_str(r.format))
+    out.push_str(",\"link_type\":${r.link_type},\"snaplen\":${r.snaplen}")
+    out.push_str(",\"stats\":{\"file_size\":${r.stats.file_size},\"total_packets\":${r.stats.total_packets},\"truncated_packets\":${r.stats.truncated_packets},\"malformed_blocks\":${r.stats.malformed_blocks},\"ipv4\":${r.stats.ipv4_packets},\"ipv6\":${r.stats.ipv6_packets},\"arp\":${r.stats.arp_packets},\"icmp\":${r.stats.icmp_packets},\"tcp\":${r.stats.tcp_packets},\"udp\":${r.stats.udp_packets},\"vlan\":${r.stats.vlan_packets},\"dns\":${r.stats.dns_records},\"dns_loops_blocked\":${r.stats.dns_loops_blocked},\"ipv6_ext_blocks\":${r.stats.ipv6_ext_blocks},\"tls\":${r.stats.tls_hellos},\"http\":${r.stats.http_events},\"flows\":${r.stats.unique_flows}}")
+    out.push_str(",\"flows\":[")
+    for i in 0u64..r.flows.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        let fl = r.flows[i]
+        out.push_str("{\"proto\":")
+        push_json_str(mut out, fl.proto)
+        out.push_str(",\"src_ip\":")
+        push_json_str(mut out, fl.src_ip)
+        out.push_str(",\"src_port\":${fl.src_port},\"dst_ip\":")
+        push_json_str(mut out, fl.dst_ip)
+        out.push_str(",\"dst_port\":${fl.dst_port},\"packets\":${fl.packets},\"bytes\":${fl.bytes},\"syn\":${fl.syn_count},\"rst\":${fl.rst_count},\"fin\":${fl.fin_count},\"app\":")
+        push_json_str(mut out, fl.app_proto)
+        out.push_str(",\"first_time\":")
+        push_json_str(mut out, fl.first_time)
+        out.push_str(",\"last_time\":")
+        push_json_str(mut out, fl.last_time)
+        out.push_byte(125u8)
+    }
+    out.push_str("],\"dns\":[")
+    for i in 0u64..r.dns.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        let d = r.dns[i]
+        out.push_str("{\"packet\":${d.packet_index},\"timestamp\":")
+        push_json_str(mut out, d.timestamp)
+        out.push_str(",\"src_ip\":")
+        push_json_str(mut out, d.src_ip)
+        out.push_str(",\"dst_ip\":")
+        push_json_str(mut out, d.dst_ip)
+        out.push_str(",\"is_response\":${d.is_response},\"tx_id\":${d.tx_id},\"rcode\":${d.rcode},\"qtype\":${d.qtype},\"qname\":")
+        push_json_str(mut out, d.qname)
+        out.push_str(",\"max_label_len\":${d.max_label_len},\"entropy\":${d.label_entropy},\"loop_blocked\":${d.loop_blocked},\"answers\":[")
+        for ai in 0u64..d.answers.len() {
+            if ai > 0u64 { out.push_byte(44u8) }
+            push_json_str(mut out, d.answers[ai])
+        }
+        out.push_str("]}")
+    }
+    out.push_str("],\"tls\":[")
+    for i in 0u64..r.tls.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        let t = r.tls[i]
+        out.push_str("{\"packet\":${t.packet_index},\"timestamp\":")
+        push_json_str(mut out, t.timestamp)
+        out.push_str(",\"src_ip\":")
+        push_json_str(mut out, t.src_ip)
+        out.push_str(",\"dst_ip\":")
+        push_json_str(mut out, t.dst_ip)
+        out.push_str(",\"dst_port\":${t.dst_port},\"is_server\":${t.is_server},\"version\":")
+        push_json_str(mut out, "0x${hex_u16_lower(t.effective_version)}")
+        out.push_str(",\"sni\":")
+        push_json_str(mut out, t.sni)
+        out.push_str(",\"alpn\":")
+        push_json_str(mut out, t.alpn)
+        out.push_str(",\"ciphers\":${t.cipher_count},\"extensions\":${t.ext_count},\"ja4\":")
+        push_json_str(mut out, t.ja4)
+        out.push_str(",\"weak\":${t.has_weak_cipher},\"weak_reason\":")
+        push_json_str(mut out, t.weak_reason)
+        out.push_byte(125u8)
+    }
+    out.push_str("],\"http\":[")
+    for i in 0u64..r.http.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        let h = r.http[i]
+        out.push_str("{\"packet\":${h.packet_index},\"timestamp\":")
+        push_json_str(mut out, h.timestamp)
+        out.push_str(",\"src_ip\":")
+        push_json_str(mut out, h.src_ip)
+        out.push_str(",\"dst_ip\":")
+        push_json_str(mut out, h.dst_ip)
+        out.push_str(",\"dst_port\":${h.dst_port},\"is_response\":${h.is_response},\"method_or_status\":")
+        push_json_str(mut out, h.method_or_status)
+        out.push_str(",\"host\":")
+        push_json_str(mut out, h.host)
+        out.push_str(",\"target\":")
+        push_json_str(mut out, h.target)
+        out.push_str(",\"user_agent\":")
+        push_json_str(mut out, h.user_agent)
+        out.push_str(",\"credential_hint\":${h.has_credential_hint},\"credential_kind\":")
+        push_json_str(mut out, h.credential_kind)
+        out.push_byte(125u8)
+    }
+    out.push_str("],\"alerts\":[")
+    for i in 0u64..r.alerts.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        let a = r.alerts[i]
+        out.push_str("{\"rule_id\":")
+        push_json_str(mut out, a.rule_id)
+        out.push_str(",\"severity\":")
+        push_json_str(mut out, severity_str(a.severity))
+        out.push_str(",\"packet\":${a.packet_index},\"offset\":${a.file_offset},\"timestamp\":")
+        push_json_str(mut out, a.timestamp)
+        out.push_str(",\"src_ip\":")
+        push_json_str(mut out, a.src_ip)
+        out.push_str(",\"dst_ip\":")
+        push_json_str(mut out, a.dst_ip)
+        out.push_str(",\"message\":")
+        push_json_str(mut out, a.message)
+        out.push_str(",\"evidence\":")
+        push_json_str(mut out, a.evidence)
+        out.push_byte(125u8)
+    }
+    out.push_str("]}")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn emit_flows_jsonl(r: ScanReport) -> str {
+    let out = std.bytes.Bytes.with_capacity(2048u64)
+    for fl in r.flows {
+        out.push_str("{\"proto\":")
+        push_json_str(mut out, fl.proto)
+        out.push_str(",\"src\":\"${fl.src_ip}:${fl.src_port}\",\"dst\":\"${fl.dst_ip}:${fl.dst_port}\",\"packets\":${fl.packets},\"bytes\":${fl.bytes},\"app\":")
+        push_json_str(mut out, fl.app_proto)
+        out.push_str(",\"first_time\":")
+        push_json_str(mut out, fl.first_time)
+        out.push_str("}\n")
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn emit_csv(r: ScanReport) -> str {
+    let out = std.bytes.Bytes.with_capacity(2048u64)
+    out.push_str("proto,src_ip,src_port,dst_ip,dst_port,packets,bytes,app_proto,first_time,last_time\n")
+    for fl in r.flows {
+        out.push_str(csv_safe_cell(fl.proto))
+        out.push_byte(44u8)
+        out.push_str(csv_safe_cell(fl.src_ip))
+        out.push_byte(44u8)
+        out.push_str("${fl.src_port},${csv_safe_cell(fl.dst_ip)},${fl.dst_port},${fl.packets},${fl.bytes},")
+        out.push_str(csv_safe_cell(fl.app_proto))
+        out.push_byte(44u8)
+        out.push_str(csv_safe_cell(fl.first_time))
+        out.push_byte(44u8)
+        out.push_str(csv_safe_cell(fl.last_time))
+        out.push_byte(10u8)
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn emit_sarif(r: ScanReport) -> str {
+    let out = std.bytes.Bytes.with_capacity(4096u64)
+    out.push_str("{\"$$schema\":\"https://json.schemastore.org/sarif-2.1.0.json\",\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"blood-pcap\",\"version\":")
+    push_json_str(mut out, VERSION)
+    out.push_str(",\"rules\":[")
+    let docs = builtin_rule_docs()
+    for i in 0u64..docs.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        let d = docs[i]
+        out.push_str("{\"id\":")
+        push_json_str(mut out, d.rule_id)
+        out.push_str(",\"name\":")
+        push_json_str(mut out, d.title)
+        out.push_str(",\"shortDescription\":{\"text\":")
+        push_json_str(mut out, d.title)
+        out.push_str("},\"fullDescription\":{\"text\":")
+        push_json_str(mut out, d.description)
+        out.push_str("},\"help\":{\"text\":")
+        push_json_str(mut out, d.remediation)
+        out.push_str("}}")
+    }
+    out.push_str("]}},\"results\":[")
+    for i in 0u64..r.alerts.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        let a = r.alerts[i]
+        let lvl = match a.severity {
+            .Critical => "error"
+            .High => "error"
+            .Medium => "warning"
+            _ => "note"
+        }
+        out.push_str("{\"ruleId\":")
+        push_json_str(mut out, a.rule_id)
+        out.push_str(",\"level\":")
+        push_json_str(mut out, lvl)
+        out.push_str(",\"message\":{\"text\":")
+        push_json_str(mut out, a.message)
+        out.push_str("},\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":")
+        push_json_str(mut out, r.source_name)
+        out.push_str("},\"region\":{\"byteOffset\":${a.file_offset}}}}]}")
+    }
+    out.push_str("]}]}")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn emit_dns_json(r: ScanReport) -> str {
+    let out = std.bytes.Bytes.with_capacity(2048u64)
+    out.push_str("{\"source\":")
+    push_json_str(mut out, r.source_name)
+    out.push_str(",\"dns\":[")
+    for i in 0u64..r.dns.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        let d = r.dns[i]
+        out.push_str("{\"packet\":${d.packet_index},\"timestamp\":")
+        push_json_str(mut out, d.timestamp)
+        out.push_str(",\"qname\":")
+        push_json_str(mut out, d.qname)
+        out.push_str(",\"qtype\":${d.qtype},\"is_response\":${d.is_response},\"entropy\":${d.label_entropy},\"max_label_len\":${d.max_label_len},\"loop_blocked\":${d.loop_blocked}}")
+    }
+    out.push_str("]}")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn emit_tls_json(r: ScanReport) -> str {
+    let out = std.bytes.Bytes.with_capacity(2048u64)
+    out.push_str("{\"source\":")
+    push_json_str(mut out, r.source_name)
+    out.push_str(",\"tls\":[")
+    for i in 0u64..r.tls.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        let t = r.tls[i]
+        out.push_str("{\"packet\":${t.packet_index},\"sni\":")
+        push_json_str(mut out, t.sni)
+        out.push_str(",\"alpn\":")
+        push_json_str(mut out, t.alpn)
+        out.push_str(",\"ja4\":")
+        push_json_str(mut out, t.ja4)
+        out.push_str(",\"version\":\"0x${hex_u16_lower(t.effective_version)}\",\"weak\":${t.has_weak_cipher}}")
+    }
+    out.push_str("]}")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn emit_http_json(r: ScanReport) -> str {
+    let out = std.bytes.Bytes.with_capacity(2048u64)
+    out.push_str("{\"source\":")
+    push_json_str(mut out, r.source_name)
+    out.push_str(",\"http\":[")
+    for i in 0u64..r.http.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        let h = r.http[i]
+        out.push_str("{\"packet\":${h.packet_index},\"method_or_status\":")
+        push_json_str(mut out, h.method_or_status)
+        out.push_str(",\"host\":")
+        push_json_str(mut out, h.host)
+        out.push_str(",\"target\":")
+        push_json_str(mut out, h.target)
+        out.push_str(",\"user_agent\":")
+        push_json_str(mut out, h.user_agent)
+        out.push_str(",\"credential_hint\":${h.has_credential_hint}}")
+    }
+    out.push_str("]}")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+struct TlEntry {
+    sort_key: str
+    kind: str
+    src: str
+    dst: str
+    summary: str
+}
+
+fn tl_le(a: TlEntry, b: TlEntry) -> bool {
+    if a.sort_key < b.sort_key { return true }
+    if a.sort_key > b.sort_key { return false }
+    a.summary <= b.summary
+}
+
+fn sort_tl(mut rows: Vec<TlEntry>) {
+    let n = rows.len()
+    if n <= 1u64 { return }
+    let w: u64 = 1u64
+    loop {
+        if w >= n { break }
+        let buf: Vec<TlEntry> = Vec.with_capacity<TlEntry>(n)
+        let left: u64 = 0u64
+        loop {
+            if left >= n { break }
+            let mid = if left + w < n { left + w } else { n }
+            let right = if left + w * 2u64 < n { left + w * 2u64 } else { n }
+            let i = left
+            let j = mid
+            loop {
+                if i >= mid && j >= right { break }
+                if i >= mid { buf.push(rows[j].clone()); j += 1u64 }
+                else if j >= right { buf.push(rows[i].clone()); i += 1u64 }
+                else if tl_le(rows[i], rows[j]) { buf.push(rows[i].clone()); i += 1u64 }
+                else { buf.push(rows[j].clone()); j += 1u64 }
+            }
+            left += w * 2u64
+        }
+        rows = buf
+        w = w * 2u64
+    }
+}
+
+pub fn emit_timeline_md(r: ScanReport) -> str {
+    let rows: Vec<TlEntry> = []
+    for a in r.alerts {
+        rows.push(TlEntry {
+            sort_key: if a.timestamp.len() > 0u64 { a.timestamp.clone() } else { "9999-${a.packet_index}" }
+            kind: "alert:${a.rule_id}"
+            src: a.src_ip.clone()
+            dst: a.dst_ip.clone()
+            summary: a.message.replace("|", "\\|")
+        })
+    }
+    for t in r.tls {
+        if !t.is_server {
+            rows.push(TlEntry {
+                sort_key: t.timestamp.clone()
+                kind: "tls"
+                src: t.src_ip.clone()
+                dst: t.dst_ip.clone()
+                summary: "SNI=${t.sni} JA4=`${t.ja4}`"
+            })
+        }
+    }
+    for h in r.http {
+        rows.push(TlEntry {
+            sort_key: h.timestamp.clone()
+            kind: "http"
+            src: h.src_ip.clone()
+            dst: h.dst_ip.clone()
+            summary: "${h.method_or_status} ${h.host}${h.target}".replace("|", "\\|")
+        })
+    }
+    sort_tl(mut rows)
+    let out = std.bytes.Bytes.with_capacity(2048u64)
+    out.push_str("| Timestamp | Kind | Src | Dst | Summary |\n")
+    out.push_str("| --- | --- | --- | --- | --- |\n")
+    for row in rows {
+        out.push_str("| `${row.sort_key}` | `${row.kind}` | ${row.src} | ${row.dst} | ${row.summary} |\n")
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn emit_rules_json() -> str {
+    let out = std.bytes.Bytes.with_capacity(2048u64)
+    out.push_str("{\"rules\":[")
+    let docs = builtin_rule_docs()
+    for i in 0u64..docs.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        let d = docs[i]
+        out.push_str("{\"id\":")
+        push_json_str(mut out, d.rule_id)
+        out.push_str(",\"title\":")
+        push_json_str(mut out, d.title)
+        out.push_str(",\"severity\":")
+        push_json_str(mut out, severity_str(d.severity))
+        out.push_str(",\"category\":")
+        push_json_str(mut out, d.category)
+        out.push_str(",\"description\":")
+        push_json_str(mut out, d.description)
+        out.push_str(",\"remediation\":")
+        push_json_str(mut out, d.remediation)
+        out.push_byte(125u8)
+    }
+    out.push_str("]}")
+    std.text.from_utf8_lossy(out.view_of())
+}

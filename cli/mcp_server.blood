@@ -1,0 +1,168 @@
+// Read-only newline-delimited JSON-RPC 2.0 MCP server for blood-pcap (8 tools).
+// Runs strictly inside caps: [.Fs, .Stdio, .Env] — zero .Net, zero .Process, zero allow_ffi.
+
+fn mcp_write_line(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 1u64)
+    out.push_str(s)
+    out.push_byte(10u8)
+    std.sys.Stdio.write_out(out.view_of())?
+}
+
+fn mcp_tool_list_json() -> str {
+    "{\"tools\":[{\"name\":\"pcap_info\",\"description\":\"Inspect PCAP/PCAPNG framing, protocol counters, flows, and security alerts.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"pcap_flows\",\"description\":\"Extract flow records (JSONL or CWE-1236 safe CSV).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"format\":{\"type\":\"string\",\"enum\":[\"jsonl\",\"csv\"]}},\"required\":[\"path\"]}},{\"name\":\"pcap_dns\",\"description\":\"Dissect DNS queries/answers, Shannon entropy, and blocked compression loops.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"pcap_tls_ja4\",\"description\":\"Extract TLS ClientHello/ServerHello metadata, SNI, ALPN, weak ciphers, and JA4 fingerprints.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"pcap_http\",\"description\":\"Extract cleartext HTTP requests/responses with credentials redacted.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"pcap_detect\",\"description\":\"Run PCAP-SEC-001..010 network threat and integrity detections.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"format\":{\"type\":\"string\",\"enum\":[\"summary\",\"json\",\"sarif\",\"timeline\"]}},\"required\":[\"path\"]}},{\"name\":\"pcap_timeline\",\"description\":\"Emit chronologically sorted Markdown timeline of alerts, TLS, and HTTP events.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"pcap_explain_rule\",\"description\":\"Explain a PCAP-SEC-* detection rule and remediation.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"rule_id\":{\"type\":\"string\"}},\"required\":[\"rule_id\"]}}]}"
+}
+
+fn mcp_ok_text(id_raw: str, text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len() + 128u64)
+    out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
+    out.push_str(id_raw)
+    out.push_str(",\"result\":{\"content\":[{\"type\":\"text\",\"text\":")
+    push_json_str(mut out, text)
+    out.push_str("}]}}")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn mcp_err(id_raw: str, code: i64, msg: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(msg.len() + 96u64)
+    out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
+    out.push_str(id_raw)
+    out.push_str(",\"error\":{\"code\":${code},\"message\":")
+    push_json_str(mut out, msg)
+    out.push_str("}}")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn mcp_json_str_field(cur: std.json.Cursor, name: str) -> Option<str> {
+    let f_opt: Option<std.json.Cursor> = try { cur.opt_field(name)? } catch { std.json.Bad { .. } => .None }
+    match f_opt {
+        .Some(fc) => try { .Some(fc.as_str()?) } catch { std.json.Bad { .. } => .None }
+        .None => .None
+    }
+}
+
+fn mcp_extract_id_raw(root: std.json.Cursor) -> str {
+    let f_opt: Option<std.json.Cursor> = try { root.opt_field("id")? } catch { std.json.Bad { .. } => .None }
+    match f_opt {
+        .Some(ic) => {
+            let k_opt: Option<std.json.Kind> = try { .Some(ic.kind()?) } catch { std.json.Bad { .. } => .None }
+            match k_opt {
+                .Some(.Str) => {
+                    let s = try { ic.as_str()? } catch { std.json.Bad { .. } => return "null" }
+                    let b = std.bytes.Bytes.new()
+                    push_json_str(mut b, s)
+                    std.text.from_utf8_lossy(b.view_of())
+                }
+                .Some(.Number) => {
+                    let n = try { ic.as_i64()? } catch { std.json.Bad { .. } => return "null" }
+                    "$n"
+                }
+                _ => "null"
+            }
+        }
+        .None => "null"
+    }
+}
+
+fn handle_mcp_tool(tool: str, args_cur: std.json.Cursor) -> Result<str, str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if tool == "pcap_explain_rule" {
+        let rid = match mcp_json_str_field(args_cur, "rule_id") {
+            .Some(s) => s
+            .None => return .Err("missing required string argument 'rule_id'")
+        }
+        match find_rule_doc(rid) {
+            .Some(d) => return .Ok("${d.rule_id} - ${d.title} [${severity_str(d.severity)}]\n${d.description}\nRemediation: ${d.remediation}")
+            .None => return .Err("unknown rule '$rid'")
+        }
+    }
+    let path = match mcp_json_str_field(args_cur, "path") {
+        .Some(s) => s
+        .None => return .Err("missing required string argument 'path'")
+    }
+    let raw = std.sys.Fs.read(path)?
+    let report = parse_capture_bytes(raw.view_of(), path, default_options())
+    let fmt = match tool {
+        "pcap_info" => "json"
+        "pcap_flows" => match mcp_json_str_field(args_cur, "format") { .Some(f) => f, .None => "jsonl" }
+        "pcap_dns" => "dns"
+        "pcap_tls_ja4" => "tls"
+        "pcap_http" => "http"
+        "pcap_detect" => match mcp_json_str_field(args_cur, "format") { .Some(f) => f, .None => "json" }
+        "pcap_timeline" => "timeline"
+        _ => return .Err("unknown tool '$tool'")
+    }
+    render_report(report, fmt)
+}
+
+fn read_stdin_lines() -> Vec<str> needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let all = std.bytes.Bytes.with_capacity(4096u64)
+    let buf = std.bytes.Bytes.with_capacity(4096u64)
+    loop {
+        buf.clear()
+        let n = std.sys.Stdio.read_in(mut buf)?
+        if n == 0u64 { break }
+        all.push_bytes(buf.view_of())
+    }
+    let txt = all.to_str()?
+    txt.lines()
+}
+
+pub fn run_mcp_server() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let lines = read_stdin_lines()?
+    for raw_line in lines {
+        let line = raw_line.trim()
+        if line.len() == 0u64 { continue }
+        let bs = std.bytes.of_str(line)
+        let root = std.json.Cursor.new(bs.view_of())
+        let method_res = try { root.opt_field("method")? }
+        let method_opt = match method_res {
+            .Ok(m) => m
+            .Err(_) => {
+                mcp_write_line(mcp_err("null", -32700i64, "Parse error"))?
+                continue
+            }
+        }
+        let id_raw = mcp_extract_id_raw(root)
+        let method = match method_opt {
+            .Some(mc) => try { mc.as_str()? } catch { std.json.Bad { .. } => {
+                mcp_write_line(mcp_err(id_raw, -32600i64, "Invalid Request"))?
+                continue
+            } }
+            .None => {
+                mcp_write_line(mcp_err(id_raw, -32600i64, "Invalid Request"))?
+                continue
+            }
+        }
+        if method == "notifications/initialized" { continue }
+        if method == "initialize" {
+            mcp_write_line("{\"jsonrpc\":\"2.0\",\"id\":${id_raw},\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"blood-pcap\",\"version\":\"${VERSION}\"}}}")?
+            continue
+        }
+        if method == "tools/list" {
+            mcp_write_line("{\"jsonrpc\":\"2.0\",\"id\":${id_raw},\"result\":${mcp_tool_list_json()}}")?
+            continue
+        }
+        if method == "tools/call" {
+            let p_opt: Option<std.json.Cursor> = try { root.opt_field("params")? } catch { std.json.Bad { .. } => .None }
+            let params = match p_opt {
+                .Some(p) => p
+                .None => { mcp_write_line(mcp_err(id_raw, -32602i64, "missing params"))?; continue }
+            }
+            let tname = match mcp_json_str_field(params, "name") {
+                .Some(s) => s
+                .None => { mcp_write_line(mcp_err(id_raw, -32602i64, "missing tool name"))?; continue }
+            }
+            let a_opt: Option<std.json.Cursor> = try { params.opt_field("arguments")? } catch { std.json.Bad { .. } => .None }
+            let targs = match a_opt {
+                .Some(ac) => ac
+                .None => std.json.Cursor.new(std.bytes.of_str("{}").view_of())
+            }
+            match handle_mcp_tool(tname, targs)? {
+                .Ok(txt) => mcp_write_line(mcp_ok_text(id_raw, txt))?
+                .Err(msg) => mcp_write_line(mcp_err(id_raw, -32602i64, msg))?
+            }
+            continue
+        }
+        mcp_write_line(mcp_err(id_raw, -32601i64, "Method not found: $method"))?
+    }
+    0u8
+}

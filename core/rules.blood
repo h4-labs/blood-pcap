@@ -1,0 +1,269 @@
+// Network security & integrity rule catalog (PCAP-SEC-001..010) and detectors (deps: [], caps: []).
+
+pub fn builtin_rule_docs() -> Vec<RuleDoc> {
+    [
+        RuleDoc {
+            rule_id: "PCAP-SEC-001"
+            title: "DNS Tunneling or High-Entropy Subdomain"
+            severity: .High
+            category: "exfiltration"
+            mitre_tags: ["attack.command-and-control", "attack.t1071.004", "attack.exfiltration"]
+            description: "A DNS query contains a long high-entropy label (length >= 28 and Shannon entropy >= 3.6) indicative of DGA or DNS tunneling."
+            remediation: "Inspect parent domain reputation, TXT/NULL volume per client host, and correlate with endpoint process creation."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-002"
+            title: "Hostile DNS Compression Loop Blocked"
+            severity: .High
+            category: "parser-defense"
+            mitre_tags: []
+            description: "An RFC 1035 DNS name compression pointer formed a cycle or exceeded depth/length limits (CWE-776) and was halted safely."
+            remediation: "Isolate the packet source and inspect the raw UDP/53 frame before passing it to legacy dissectors."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-003"
+            title: "Cleartext HTTP Credential Exposure"
+            severity: .Critical
+            category: "credential-access"
+            mitre_tags: ["attack.credential-access", "attack.t1040"]
+            description: "Unencrypted HTTP traffic carries an Authorization header or sensitive query parameter (values are redacted and never emitted)."
+            remediation: "Rotate exposed credentials immediately and enforce TLS with HSTS on the destination service."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-004"
+            title: "Periodic Outbound Beaconing"
+            severity: .Medium
+            category: "command-and-control"
+            mitre_tags: ["attack.command-and-control", "attack.t1071"]
+            description: "A flow exhibits >= 5 packets with low inter-arrival timing jitter (coefficient of variation <= 0.15) consistent with automated beaconing."
+            remediation: "Review JA4 fingerprint, destination ASN, and originating process to distinguish C2 beacons from legitimate telemetry/NTP."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-005"
+            title: "TCP SYN Port Scan or Host Sweep"
+            severity: .Medium
+            category: "discovery"
+            mitre_tags: ["attack.discovery", "attack.t1046"]
+            description: "A single source host sent SYN probes to >= 10 distinct destination ports or hosts without completing handshakes."
+            remediation: "Verify whether an authorized scanner is running; otherwise quarantine the source host and check lateral movement."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-006"
+            title: "Deprecated TLS Version or Weak Cipher"
+            severity: .Medium
+            category: "crypto-hygiene"
+            mitre_tags: []
+            description: "TLS ClientHello/ServerHello negotiated or offered TLS < 1.2 or weak ciphers (NULL, EXPORT, RC4, DES, 3DES, anonymous DH)."
+            remediation: "Upgrade endpoints to TLS 1.2/1.3 with AEAD cipher suites."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-007"
+            title: "Suspicious HTTP User-Agent to Raw IP"
+            severity: .High
+            category: "command-and-control"
+            mitre_tags: ["attack.execution", "attack.t1105"]
+            description: "Cleartext HTTP request using a scripting/LOLBin user-agent (curl, wget, powershell, certutil, bitsadmin, python) directly to a raw IPv4 address."
+            remediation: "Verify host ownership and inspect the initiating command line and downloaded payload hash."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-008"
+            title: "Malformed or Truncated Capture Framing"
+            severity: .Low
+            category: "integrity"
+            mitre_tags: []
+            description: "The PCAP/PCAPNG container had invalid magic bytes, truncated packets, or mismatched PCAPNG block total lengths."
+            remediation: "Re-acquire the capture if feasible and verify acquisition hash."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-009"
+            title: "ARP IP-to-MAC Conflict (Possible Spoofing)"
+            severity: .High
+            category: "credential-access"
+            mitre_tags: ["attack.credential-access", "attack.t1557.002"]
+            description: "Two distinct MAC addresses claimed the same IPv4 address in ARP traffic within the capture."
+            remediation: "Check switch DHCP snooping/DAI logs and confirm whether failover/VRRP or ARP poisoning is occurring."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-010"
+            title: "Oversized ICMP Payload (Possible Covert Tunnel)"
+            severity: .Medium
+            category: "exfiltration"
+            mitre_tags: ["attack.exfiltration", "attack.t1048.003"]
+            description: "ICMP packets carry payloads exceeding 128 bytes, which may indicate covert tunneling or staged data exfiltration."
+            remediation: "Inspect payload entropy and ICMP echo/reply asymmetry."
+        }
+    ]
+}
+
+pub fn find_rule_doc(rule_id: str) -> Option<RuleDoc> {
+    let want = rule_id.trim()
+    let docs = builtin_rule_docs()
+    for d in docs {
+        if std.text.eq_ignore_ascii_case(d.rule_id, want) {
+            return .Some(d.clone())
+        }
+    }
+    .None
+}
+
+fn is_sqrt_newton(v: f64) -> f64 {
+    if v <= 0.0 { return 0.0 }
+    let x = v
+    for _ in 0u64..16u64 {
+        x = 0.5 * (x + v / x)
+    }
+    x
+}
+
+fn is_suspicious_ua(ua_low: str) -> bool {
+    ua_low.contains("curl/") || ua_low.contains("wget/") || ua_low.contains("powershell")
+        || ua_low.contains("certutil") || ua_low.contains("bitsadmin") || ua_low.contains("python-requests")
+        || ua_low.contains("python-urllib") || ua_low.contains("go-http-client")
+}
+
+pub fn run_flow_detectors(mut report: ScanReport, sip_key: std.crypto.SipKey) {
+    // PCAP-SEC-004: periodic beaconing CV check on flows with >= 4 intervals
+    for fl in report.flows {
+        if fl.iat_ms.len() >= 4u64 {
+            let sum: f64 = 0.0
+            for d in fl.iat_ms {
+                sum = sum + d.to_f64()
+            }
+            let mean = sum / fl.iat_ms.len().to_f64()
+            if mean >= 200.0 {
+                let var_sum: f64 = 0.0
+                for d in fl.iat_ms {
+                    let diff = d.to_f64() - mean
+                    var_sum = var_sum + diff * diff
+                }
+                let sd = is_sqrt_newton(var_sum / fl.iat_ms.len().to_f64())
+                let cv = sd / mean
+                if cv <= 0.15 {
+                    report.alerts.push(Alert {
+                        rule_id: "PCAP-SEC-004"
+                        severity: .Medium
+                        packet_index: 0u64
+                        file_offset: 0u64
+                        timestamp: fl.first_time.clone()
+                        src_ip: fl.src_ip.clone()
+                        dst_ip: fl.dst_ip.clone()
+                        message: "Periodic flow timing detected (${fl.proto} ${fl.dst_port}, mean=${mean.to_u64()}ms, cv=${cv})"
+                        evidence: "intervals=${fl.iat_ms.len()} bytes=${fl.bytes}"
+                    })
+                }
+            }
+        }
+    }
+
+    // PCAP-SEC-005: TCP SYN scan / sweep (>= 10 distinct dst_ip:dst_port per src_ip with syn > 0)
+    let syn_seen: std.SecureMap<str, bool> = std.SecureMap.with_key(sip_key)
+    let syn_counts: std.SecureMap<str, u64> = std.SecureMap.with_key(sip_key)
+    let syn_alerted: std.SecureMap<str, bool> = std.SecureMap.with_key(sip_key)
+    let syn_ts: std.SecureMap<str, str> = std.SecureMap.with_key(sip_key)
+    for fl in report.flows {
+        if fl.proto == "TCP" && fl.syn_count > 0u64 {
+            let target_key = "${fl.src_ip}|${fl.dst_ip}:${fl.dst_port}"
+            let already = try { syn_seen.get(target_key.clone())? } catch { std.NotFound { .. } => false }
+            if !already {
+                let _ = syn_seen.insert(target_key, true)
+                let cur = try { syn_counts.get(fl.src_ip.clone())? } catch { std.NotFound { .. } => 0u64 }
+                let nxt = cur + 1u64
+                let _ = syn_counts.insert(fl.src_ip.clone(), nxt)
+                let _ = syn_ts.insert(fl.src_ip.clone(), fl.first_time.clone())
+                let done = try { syn_alerted.get(fl.src_ip.clone())? } catch { std.NotFound { .. } => false }
+                if nxt >= 10u64 && !done {
+                    let _ = syn_alerted.insert(fl.src_ip.clone(), true)
+                    let ts_s = try { syn_ts.get(fl.src_ip.clone())? } catch { std.NotFound { .. } => fl.first_time.clone() }
+                    report.alerts.push(Alert {
+                        rule_id: "PCAP-SEC-005"
+                        severity: .Medium
+                        packet_index: 0u64
+                        file_offset: 0u64
+                        timestamp: ts_s
+                        src_ip: fl.src_ip.clone()
+                        dst_ip: fl.dst_ip.clone()
+                        message: "Source host sent TCP SYN probes to >= 10 distinct destinations/ports"
+                        evidence: "targets=$nxt"
+                    })
+                }
+            }
+        }
+    }
+
+    // DNS detectors (PCAP-SEC-001, PCAP-SEC-002)
+    for d in report.dns {
+        if d.loop_blocked {
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-002"
+                severity: .High
+                packet_index: d.packet_index
+                file_offset: 0u64
+                timestamp: d.timestamp.clone()
+                src_ip: d.src_ip.clone()
+                dst_ip: d.dst_ip.clone()
+                message: "Blocked cyclic or oversized DNS compression pointer"
+                evidence: "tx=0x${hex_u16_lower(d.tx_id)}"
+            })
+        }
+        if d.max_label_len >= 28u64 && d.label_entropy >= 3.6 {
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-001"
+                severity: .High
+                packet_index: d.packet_index
+                file_offset: 0u64
+                timestamp: d.timestamp.clone()
+                src_ip: d.src_ip.clone()
+                dst_ip: d.dst_ip.clone()
+                message: "High-entropy DNS label detected (len=${d.max_label_len}, H=${d.label_entropy})"
+                evidence: "qname=${d.qname}"
+            })
+        }
+    }
+
+    // TLS detectors (PCAP-SEC-006)
+    for t in report.tls {
+        if t.has_weak_cipher {
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-006"
+                severity: .Medium
+                packet_index: t.packet_index
+                file_offset: 0u64
+                timestamp: t.timestamp.clone()
+                src_ip: t.src_ip.clone()
+                dst_ip: t.dst_ip.clone()
+                message: "Weak TLS configuration: ${t.weak_reason}"
+                evidence: if t.sni.len() > 0u64 { "sni=${t.sni}" } else { "ja4=${t.ja4}" }
+            })
+        }
+    }
+
+    // HTTP detectors (PCAP-SEC-003, PCAP-SEC-007)
+    for h in report.http {
+        if h.has_credential_hint {
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-003"
+                severity: .Critical
+                packet_index: h.packet_index
+                file_offset: 0u64
+                timestamp: h.timestamp.clone()
+                src_ip: h.src_ip.clone()
+                dst_ip: h.dst_ip.clone()
+                message: "Cleartext HTTP credential hint (${h.credential_kind}; value redacted)"
+                evidence: "${h.method_or_status} ${h.host}${h.target}"
+            })
+        }
+        if !h.is_response && is_suspicious_ua(std.text.ascii_lower_str(h.user_agent)) && is_raw_ipv4_literal(h.host) {
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-007"
+                severity: .High
+                packet_index: h.packet_index
+                file_offset: 0u64
+                timestamp: h.timestamp.clone()
+                src_ip: h.src_ip.clone()
+                dst_ip: h.dst_ip.clone()
+                message: "Suspicious HTTP User-Agent '${h.user_agent}' targeting raw IPv4 host"
+                evidence: "${h.method_or_status} ${h.host}${h.target}"
+            })
+        }
+    }
+}

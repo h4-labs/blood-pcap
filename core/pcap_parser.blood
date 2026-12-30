@@ -397,6 +397,55 @@ fn dissect_packet(
                 message: "Cleartext SMTP AUTH command observed (value redacted)"
                 evidence: "SMTP AUTH [REDACTED]"
             })
+        } else if (proto_name == "TCP" || proto_name == "UDP") && (src_port == 88u16 || dst_port == 88u16) && payload.len() >= 10u64 {
+            match detect_kerberos_rc4(payload, proto_name == "TCP") {
+                .Some(kind) => {
+                    app_hint = "Kerberos"
+                    report.alerts.push(Alert {
+                        rule_id: "PCAP-SEC-016"
+                        severity: .High
+                        packet_index: pkt_idx
+                        file_offset: file_off
+                        timestamp: ts_str.clone()
+                        src_ip: src_ip.clone()
+                        dst_ip: dst_ip.clone()
+                        message: "Kerberos v5 ${kind} advertises RC4-HMAC (etype 23)"
+                        evidence: "kind=${kind} etype=23 sport=${src_port} dport=${dst_port}"
+                    })
+                }
+                .None => {}
+            }
+        } else if proto_name == "TCP" && (src_port == 389u16 || dst_port == 389u16) && payload.len() >= 14u64 {
+            match detect_ldap_simple_bind(payload) {
+                .Some((dn, pw_len)) => {
+                    app_hint = "LDAP"
+                    report.alerts.push(Alert {
+                        rule_id: "PCAP-SEC-017"
+                        severity: .Critical
+                        packet_index: pkt_idx
+                        file_offset: file_off
+                        timestamp: ts_str.clone()
+                        src_ip: src_ip.clone()
+                        dst_ip: dst_ip.clone()
+                        message: "Cleartext LDAP Simple Bind observed (password redacted)"
+                        evidence: "dn=${dn} pw_len=${pw_len} [REDACTED]"
+                    })
+                }
+                .None => {}
+            }
+        } else if proto_name == "TCP" && (src_port == 3389u16 || dst_port == 3389u16) && detect_rdp_legacy_security(payload) {
+            app_hint = "RDP"
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-018"
+                severity: .Medium
+                packet_index: pkt_idx
+                file_offset: file_off
+                timestamp: ts_str.clone()
+                src_ip: src_ip.clone()
+                dst_ip: dst_ip.clone()
+                message: "RDP X.224 Connection Request uses standard RDP security without TLS/NLA"
+                evidence: "requestedProtocols=0 sport=${src_port} dport=${dst_port}"
+            })
         } else if proto_name == "TCP" && payload.len() >= 8u64 && (src_port == 445u16 || dst_port == 445u16 || src_port == 139u16 || dst_port == 139u16) && payload[0] == 0x00u8 && payload[4] == 0xFFu8 && payload[5] == 0x53u8 && payload[6] == 0x4Du8 && payload[7] == 0x42u8 {
             app_hint = "SMBv1"
             report.alerts.push(Alert {
@@ -754,4 +803,154 @@ pub fn parse_capture_bytes(data: [u8], source_name: str, opts: AnalyzeOptions) -
     report.stats.unique_flows = report.flows.len()
     run_flow_detectors(mut report, sip_key)
     report
+}
+
+
+priv fn read_asn1_tlv(b: [u8], off: u64, end: u64) -> Option<(u8, u64, u64, u64)> {
+    if off + 2u64 > end || end > b.len() { return .None }
+    let tag = b[off]
+    let lb = b[off + 1u64]
+    if (lb & 0x80u8) == 0u8 {
+        let vlen = lb.to_u64()
+        let vs = off + 2u64
+        if vlen > end - vs { return .None }
+        return .Some((tag, vs, vs + vlen, vs + vlen))
+    }
+    let nlen = (lb & 0x7Fu8).to_u64()
+    if nlen == 0u64 || nlen > 2u64 || off + 2u64 + nlen > end { return .None }
+    let vlen: u64 = 0u64
+    for k in 0u64..nlen {
+        vlen = vlen * 256u64 + b[off + 2u64 + k].to_u64()
+    }
+    let vs = off + 2u64 + nlen
+    if vlen > end - vs { return .None }
+    .Some((tag, vs, vs + vlen, vs + vlen))
+}
+
+priv fn read_asn1_u64(b: [u8], vs: u64, ve: u64) -> Option<u64> {
+    if ve <= vs || ve - vs > 8u64 || ve > b.len() { return .None }
+    let n: u64 = 0u64
+    for k in vs..ve {
+        n = (n << 8u64) | b[k].to_u64()
+    }
+    .Some(n)
+}
+
+priv fn detect_kerberos_rc4(payload: [u8], is_tcp: bool) -> Option<str> {
+    let start: u64 = 0u64
+    let end: u64 = payload.len()
+    if is_tcp {
+        if payload.len() < 10u64 { return .None }
+        let rm = (read_u32_be(payload, 0u64) ?? 0u32) & 0x7FFFFFFFu32
+        if rm.to_u64() >= 10u64 && rm.to_u64() <= payload.len() - 4u64 {
+            start = 4u64
+            end = 4u64 + rm.to_u64()
+        }
+    }
+    let .Some((outer_tag, outer_vs, outer_ve, _)) = read_asn1_tlv(payload, start, end) else { return .None }
+    if outer_tag != 0x6Au8 && outer_tag != 0x6Cu8 { return .None }
+    let want_type: u64 = if outer_tag == 0x6Au8 { 10u64 } else { 12u64 }
+    let kind = if outer_tag == 0x6Au8 { "AS-REQ" } else { "TGS-REQ" }
+    let .Some((seq_tag, seq_vs, seq_ve, _)) = read_asn1_tlv(payload, outer_vs, outer_ve) else { return .None }
+    if seq_tag != 0x30u8 { return .None }
+    let saw_pvno = false
+    let saw_type = false
+    let saw_rc4 = false
+    let cur = seq_vs
+    while cur < seq_ve {
+        let .Some((ftag, fvs, fve, fnext)) = read_asn1_tlv(payload, cur, seq_ve) else { break }
+        cur = fnext
+        if ftag == 0xA1u8 {
+            match read_asn1_tlv(payload, fvs, fve) {
+                .Some((it, ivs, ive, _)) => {
+                    if it == 0x02u8 && read_asn1_u64(payload, ivs, ive) == .Some(5u64) { saw_pvno = true }
+                }
+                .None => {}
+            }
+        } else if ftag == 0xA2u8 {
+            match read_asn1_tlv(payload, fvs, fve) {
+                .Some((it, ivs, ive, _)) => {
+                    if it == 0x02u8 && read_asn1_u64(payload, ivs, ive) == .Some(want_type) { saw_type = true }
+                }
+                .None => {}
+            }
+        } else if ftag == 0xA4u8 {
+            match read_asn1_tlv(payload, fvs, fve) {
+                .Some((bt, bvs, bve, _)) => {
+                    if bt == 0x30u8 {
+                        let bcur = bvs
+                        while bcur < bve {
+                            let .Some((bftag, bfvs, bfve, bfnext)) = read_asn1_tlv(payload, bcur, bve) else { break }
+                            bcur = bfnext
+                            if bftag == 0xA8u8 {
+                                match read_asn1_tlv(payload, bfvs, bfve) {
+                                    .Some((et, evs, eve, _)) => {
+                                        if et == 0x30u8 {
+                                            let ecur = evs
+                                            while ecur < eve {
+                                                let .Some((eit, eivs, eive, einext)) = read_asn1_tlv(payload, ecur, eve) else { break }
+                                                ecur = einext
+                                                if eit == 0x02u8 && read_asn1_u64(payload, eivs, eive) == .Some(23u64) {
+                                                    saw_rc4 = true
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .None => {}
+                                }
+                            }
+                        }
+                    }
+                }
+                .None => {}
+            }
+        }
+    }
+    if saw_pvno && saw_type && saw_rc4 { .Some(kind) } else { .None }
+}
+
+priv fn sanitize_dn(b: [u8], vs: u64, ve: u64) -> str {
+    if ve <= vs { return "(empty)" }
+    let out = std.bytes.Bytes.new()
+    let cap = if ve - vs < 64u64 { ve } else { vs + 64u64 }
+    for i in vs..cap {
+        let ch = b[i]
+        if ch >= 32u8 && ch <= 126u8 {
+            out.push_byte(ch)
+        } else {
+            out.push_byte(63u8)
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn detect_ldap_simple_bind(payload: [u8]) -> Option<(str, u64)> {
+    let .Some((mtag, mvs, mve, _)) = read_asn1_tlv(payload, 0u64, payload.len()) else { return .None }
+    if mtag != 0x30u8 { return .None }
+    let .Some((idtag, _, _, idnext)) = read_asn1_tlv(payload, mvs, mve) else { return .None }
+    if idtag != 0x02u8 { return .None }
+    let .Some((optag, opvs, opve, _)) = read_asn1_tlv(payload, idnext, mve) else { return .None }
+    if optag != 0x60u8 { return .None }
+    let .Some((vtag, vvs, vve, vnext)) = read_asn1_tlv(payload, opvs, opve) else { return .None }
+    if vtag != 0x02u8 { return .None }
+    let .Some(ver) = read_asn1_u64(payload, vvs, vve) else { return .None }
+    if ver != 2u64 && ver != 3u64 { return .None }
+    let .Some((ntag, nvs, nve, nnext)) = read_asn1_tlv(payload, vnext, opve) else { return .None }
+    if ntag != 0x04u8 { return .None }
+    let .Some((atag, avs, ave, _)) = read_asn1_tlv(payload, nnext, opve) else { return .None }
+    if atag != 0x80u8 || ave <= avs { return .None }
+    .Some((sanitize_dn(payload, nvs, nve), ave - avs))
+}
+
+priv fn detect_rdp_legacy_security(payload: [u8]) -> bool {
+    if payload.len() < 19u64 || payload[0] != 0x03u8 || payload[1] != 0x00u8 { return false }
+    let tpkt_len = (read_u16_be(payload, 2u64) ?? 0u16).to_u64()
+    if tpkt_len < 19u64 || tpkt_len > payload.len() { return false }
+    let li = payload[4].to_u64()
+    if payload[5] != 0xE0u8 || 5u64 + li > tpkt_len { return false }
+    let neg_off = tpkt_len - 8u64
+    if neg_off < 11u64 { return false }
+    if payload[neg_off] != 0x01u8 || payload[neg_off + 2u64] != 0x08u8 || payload[neg_off + 3u64] != 0x00u8 { return false }
+    let proto = read_u32_le(payload, neg_off + 4u64) ?? 1u32
+    proto == 0u32
 }

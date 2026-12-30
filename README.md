@@ -17,12 +17,12 @@ Zero-authority PCAP / PCAPNG packet parser, flow aggregator, DNS tunneling & com
   - **DNS:** RFC 1035 dissection (A/AAAA/CNAME/NS/PTR/TXT), pointer-compression cycle guard (`PCAP-SEC-002`), label Shannon entropy & tunneling alert (`PCAP-SEC-001`).
   - **TLS + JA4:** ClientHello/ServerHello parsing with GREASE filtering, SNI, ALPN, supported versions, signature algorithms, pure-Blood FIPS 180-4 SHA-256 **JA4** fingerprint (`t13d0203h2_<12hex>_<12hex>`), and deprecated TLS/weak cipher alerts (`PCAP-SEC-006`).
   - **HTTP/1.x:** cleartext request/response parsing with strict credential redaction (`Authorization`, `password=`, `token=`, `api_key=`, `secret=` — never emitted; `PCAP-SEC-003`) and suspicious LOLBin/scripting User-Agent to raw IPv4 alerts (`PCAP-SEC-007`).
-  - **Protocol & coercion detectors (`PCAP-SEC-011..015`):** SMBv1 downgrade (`PCAP-SEC-011`), cleartext FTP `PASS` (redacted) & SSH-1.x (`PCAP-SEC-012`), LLMNR/NBT-NS poisoning/coercion responses (`PCAP-SEC-013`), cleartext HTTP/2 `h2c` preface (`PCAP-SEC-014`), and cleartext Redis/SMTP `AUTH` (redacted; `PCAP-SEC-015`).
+  - **Protocol & coercion detectors (`PCAP-SEC-011..018`):** SMBv1 downgrade (`PCAP-SEC-011`), cleartext FTP `PASS` (redacted) & SSH-1.x (`PCAP-SEC-012`), LLMNR/NBT-NS poisoning/coercion responses (`PCAP-SEC-013`), cleartext HTTP/2 `h2c` preface (`PCAP-SEC-014`), cleartext Redis/SMTP `AUTH` (redacted; `PCAP-SEC-015`), Kerberos v5 AS-REQ/TGS-REQ RC4-HMAC `etype 23` (`PCAP-SEC-016`), cleartext LDAP Simple Bind (password redacted; `PCAP-SEC-017`), and legacy RDP X.224 without TLS/NLA (`PCAP-SEC-018`).
   - **Keyed flow analytics:** `std.SecureMap` (SipHash-1-3) for flow aggregation, periodic beaconing jitter CV (`PCAP-SEC-004`), TCP SYN scan/sweep (`PCAP-SEC-005`), ARP IP-to-MAC spoofing conflicts (`PCAP-SEC-009`), and oversized ICMP payloads (`PCAP-SEC-010`).
 
 > **Note:** Blood `0.0.27` is pre-alpha and `blood-pcap` is pre-1.0 (`v0.x`). Pure-Blood SHA-256 (`core/sha256.blood`) is used solely for non-secret JA4 fingerprinting and deterministic SipHash key seeding — not for secret cryptography.
 
-## Verified metrics (`v0.4.0`)
+## Verified metrics (`v0.5.0`)
 
 | Metric | Value |
 | --- | --- |

@@ -370,3 +370,78 @@ test "v0.4.0 llmnr/nbtns, h2c preface, and redis/smtp auth redaction" {
     }
     assert cnt_013 == 2u64 && cnt_014 == 1u64 && cnt_015 == 2u64
 }
+
+
+test "v0.5.0 kerberos rc4-hmac, ldap simple bind redaction, and legacy rdp" {
+    // 1. Kerberos v5 TGS-REQ over UDP port 88 advertising etype 23 (RC4-HMAC) vs AES256-only
+    let krb_rc4: Vec<u8> = [
+        0x6Cu8, 0x18u8, 0x30u8, 0x16u8,
+        0xA1u8, 0x03u8, 0x02u8, 0x01u8, 0x05u8, // pvno = 5
+        0xA2u8, 0x03u8, 0x02u8, 0x01u8, 0x0Cu8, // msg-type = 12 (TGS-REQ)
+        0xA4u8, 0x0Au8, 0x30u8, 0x08u8,         // req-body
+        0xA8u8, 0x06u8, 0x30u8, 0x04u8,         // etype
+        0x02u8, 0x02u8, 0x00u8, 0x17u8          // rc4-hmac (23)
+    ]
+    let krb_aes_only: Vec<u8> = [
+        0x6Cu8, 0x17u8, 0x30u8, 0x15u8,
+        0xA1u8, 0x03u8, 0x02u8, 0x01u8, 0x05u8,
+        0xA2u8, 0x03u8, 0x02u8, 0x01u8, 0x0Cu8,
+        0xA4u8, 0x09u8, 0x30u8, 0x07u8,
+        0xA8u8, 0x05u8, 0x30u8, 0x03u8,
+        0x02u8, 0x01u8, 0x12u8                  // aes256 (18)
+    ]
+    // 2. LDAP Simple Bind (port 389): dn="cn=svc", pw="SuperSecretPW!" (must NEVER appear!)
+    let ldap_bind: Vec<u8> = [
+        0x30u8, 0x20u8,                         // SEQUENCE (32)
+        0x02u8, 0x01u8, 0x01u8,                 // messageID = 1
+        0x60u8, 0x1Bu8,                         // BindRequest (27)
+        0x02u8, 0x01u8, 0x03u8,                 // version = 3
+        0x04u8, 0x06u8, 99u8, 110u8, 61u8, 115u8, 118u8, 99u8, // "cn=svc"
+        0x80u8, 0x0Eu8,                         // simple auth (14)
+        83u8, 117u8, 112u8, 101u8, 114u8, 83u8, 101u8, 99u8, 114u8, 101u8, 116u8, 80u8, 87u8, 33u8
+    ]
+    // Anonymous empty simple bind must NOT fire PCAP-SEC-017
+    let ldap_anon: Vec<u8> = [
+        0x30u8, 0x0Cu8,
+        0x02u8, 0x01u8, 0x01u8,
+        0x60u8, 0x07u8,
+        0x02u8, 0x01u8, 0x03u8,
+        0x04u8, 0x00u8,
+        0x80u8, 0x00u8
+    ]
+    // 3. RDP X.224 Connection Request with requestedProtocols=0 vs NLA (2)
+    let rdp_legacy: Vec<u8> = [
+        0x03u8, 0x00u8, 0x00u8, 0x13u8,
+        0x0Eu8, 0xE0u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8,
+        0x01u8, 0x00u8, 0x08u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8
+    ]
+    let rdp_nla: Vec<u8> = [
+        0x03u8, 0x00u8, 0x00u8, 0x13u8,
+        0x0Eu8, 0xE0u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8,
+        0x01u8, 0x00u8, 0x08u8, 0x00u8, 0x02u8, 0x00u8, 0x00u8, 0x00u8
+    ]
+
+    let p1 = build_eth_ipv4_udp([10u8, 0u8, 0u8, 5u8], [10u8, 0u8, 0u8, 10u8], 50001u16, 88u16, krb_rc4.view_of())
+    let p2 = build_eth_ipv4_udp([10u8, 0u8, 0u8, 5u8], [10u8, 0u8, 0u8, 10u8], 50002u16, 88u16, krb_aes_only.view_of())
+    let p3 = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 5u8], [10u8, 0u8, 0u8, 10u8], 50003u16, 389u16, 0x18u8, ldap_bind.view_of())
+    let p4 = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 5u8], [10u8, 0u8, 0u8, 10u8], 50004u16, 389u16, 0x18u8, ldap_anon.view_of())
+    let p5 = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 5u8], [10u8, 0u8, 0u8, 11u8], 50005u16, 3389u16, 0x18u8, rdp_legacy.view_of())
+    let p6 = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 5u8], [10u8, 0u8, 0u8, 11u8], 50006u16, 3389u16, 0x18u8, rdp_nla.view_of())
+
+    let cap = wrap_pcap(1u32, [p1, p2, p3, p4, p5, p6], [1700000300u32, 1700000301u32, 1700000302u32, 1700000303u32, 1700000304u32, 1700000305u32])
+    let rep = parse_capture_bytes(cap.view_of(), "v050.pcap", default_options())
+    let c16: u64 = 0u64
+    let c17: u64 = 0u64
+    let c18: u64 = 0u64
+    for a in rep.alerts {
+        if a.rule_id == "PCAP-SEC-016" { c16 += 1u64 }
+        if a.rule_id == "PCAP-SEC-017" { c17 += 1u64 }
+        if a.rule_id == "PCAP-SEC-018" { c18 += 1u64 }
+    }
+    assert c16 == 1u64 && c17 == 1u64 && c18 == 1u64
+    let js = emit_report_json(rep)
+    assert !js.contains("SuperSecretPW")
+    assert js.contains("dn=cn=svc")
+    let sf = emit_sarif(rep)
+    assert !sf.contains("SuperSecretPW")
+}

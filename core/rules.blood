@@ -136,6 +136,33 @@ pub fn builtin_rule_docs() -> Vec<RuleDoc> {
             mitre_tags: ["attack.credential-access", "attack.t1040", "cleartext", "secret"]
             description: "Unencrypted Redis AUTH or SMTP AUTH PLAIN/LOGIN command detected on the wire (secret values are redacted)."
             remediation: "Rotate exposed credentials immediately and enforce TLS (rediss://, SMTPS/STARTTLS) with network segmentation."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-016"
+            title: "Kerberos RC4-HMAC (etype 23) Request"
+            severity: .High
+            category: "credential-access"
+            mitre_tags: ["attack.credential-access", "attack.t1558.003", "kerberos", "cwe-327"]
+            description: "A Kerberos v5 AS-REQ or TGS-REQ advertises RC4-HMAC (etype 23), commonly associated with Kerberoasting or legacy downgrade risk."
+            remediation: "Disable RC4-HMAC on domain accounts and enforce AES256-CTS-HMAC-SHA1-96 (etype 18) with long gMSA/service passwords."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-017"
+            title: "Cleartext LDAP Simple Bind"
+            severity: .Critical
+            category: "credential-access"
+            mitre_tags: ["attack.credential-access", "attack.t1552", "ldap", "cwe-319", "secret"]
+            description: "An unencrypted LDAP BindRequest using Simple authentication (non-empty password) was detected on port 389 (password redacted)."
+            remediation: "Rotate the exposed directory credential and enforce LDAPS (636) or StartTLS with LDAP channel binding and signing."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-018"
+            title: "Legacy RDP Connection Without TLS/NLA"
+            severity: .Medium
+            category: "crypto-hygiene"
+            mitre_tags: ["attack.lateral-movement", "attack.t1021.001", "rdp", "cwe-319"]
+            description: "An RDP X.224 Connection Request requested STANDARD_RDP_SECURITY (requestedProtocols=0) without TLS or CredSSP/NLA."
+            remediation: "Require Network Level Authentication (NLA) and TLS 1.2+ on all RDP listeners and restrict port 3389 exposure."
         }
     ]
 }

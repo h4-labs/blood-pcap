@@ -39,8 +39,8 @@ async function runCall(inputBytes, filename, fmt) {
 }
 
 const rulesOut = JSON.parse(await runCall(new Uint8Array(0), "rules", "rules"));
-assert.equal(rulesOut.rules.length, 18);
-console.log("PASS [2/4]: rules JSON (18 PCAP-SEC rules)");
+assert.equal(rulesOut.rules.length, 21);
+console.log("PASS [2/4]: rules JSON (21 PCAP-SEC rules)");
 
 const badOut = JSON.parse(await runCall(new Uint8Array([1, 2, 3, 4]), "bad.pcap", "json"));
 assert.equal(badOut.format, "unknown");

@@ -445,3 +445,40 @@ test "v0.5.0 kerberos rc4-hmac, ldap simple bind redaction, and legacy rdp" {
     let sf = emit_sarif(rep)
     assert !sf.contains("SuperSecretPW")
 }
+
+
+test "v0.6.0 SNMPv2c community, POP3/IMAP credentials redacted, and Telnet emit PCAP-SEC-019..021" {
+    // SNMPv2c GetRequest with community "PrivComm99" (must be redacted!)
+    let comm = std.bytes.of_str("PrivComm99")
+    let snmp = std.bytes.Bytes.new()
+    snmp.push_byte(0x30u8); snmp.push_byte((5u64 + comm.len()).to_u8())
+    snmp.push_byte(0x02u8); snmp.push_byte(0x01u8); snmp.push_byte(0x01u8) // v2c
+    snmp.push_byte(0x04u8); snmp.push_byte(comm.len().to_u8())
+    snmp.push_bytes(comm.view_of())
+    let p_snmp = build_eth_ipv4_udp([10u8, 0u8, 0u8, 1u8], [10u8, 0u8, 0u8, 2u8], 55555u16, 161u16, snmp.view_of())
+
+    // SNMPv3 (version=3) must NOT fire PCAP-SEC-019
+    let snmp3 = std.bytes.Bytes.new()
+    snmp3.push_byte(0x30u8); snmp3.push_byte(0x06u8)
+    snmp3.push_byte(0x02u8); snmp3.push_byte(0x01u8); snmp3.push_byte(0x03u8)
+    snmp3.push_byte(0x04u8); snmp3.push_byte(0x01u8); snmp3.push_byte(0x61u8)
+    let p_snmp3 = build_eth_ipv4_udp([10u8, 0u8, 0u8, 1u8], [10u8, 0u8, 0u8, 2u8], 55556u16, 161u16, snmp3.view_of())
+
+    let p_pop = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 1u8], [10u8, 0u8, 0u8, 3u8], 51110u16, 110u16, 0x18u8, std.bytes.of_str("PASS PopSecret42\r\n").view_of())
+    let p_imap = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 1u8], [10u8, 0u8, 0u8, 3u8], 51143u16, 143u16, 0x18u8, std.bytes.of_str("a001 LOGIN alice ImapSecret99\r\n").view_of())
+    let p_tel = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 1u8], [10u8, 0u8, 0u8, 4u8], 51023u16, 23u16, 0x18u8, std.bytes.of_str("login:\r\n").view_of())
+
+    let cap = wrap_pcap(1u32, [p_snmp, p_snmp3, p_pop, p_imap, p_tel], [1700000400u32, 1700000401u32, 1700000402u32, 1700000403u32, 1700000404u32])
+    let rep = parse_capture_bytes(cap.view_of(), "v060.pcap", default_options())
+    let c19: u64 = 0u64; let c20: u64 = 0u64; let c21: u64 = 0u64
+    for a in rep.alerts {
+        if a.rule_id == "PCAP-SEC-019" { c19 += 1u64 }
+        if a.rule_id == "PCAP-SEC-020" { c20 += 1u64 }
+        if a.rule_id == "PCAP-SEC-021" { c21 += 1u64 }
+    }
+    assert c19 == 1u64 && c20 == 2u64 && c21 == 1u64
+    let js = emit_report_json(rep)
+    assert !js.contains("PrivComm99") && !js.contains("PopSecret42") && !js.contains("ImapSecret99")
+    let sf = emit_sarif(rep)
+    assert !sf.contains("PrivComm99") && !sf.contains("PopSecret42") && !sf.contains("ImapSecret99")
+}

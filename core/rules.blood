@@ -163,6 +163,33 @@ pub fn builtin_rule_docs() -> Vec<RuleDoc> {
             mitre_tags: ["attack.lateral-movement", "attack.t1021.001", "rdp", "cwe-319"]
             description: "An RDP X.224 Connection Request requested STANDARD_RDP_SECURITY (requestedProtocols=0) without TLS or CredSSP/NLA."
             remediation: "Require Network Level Authentication (NLA) and TLS 1.2+ on all RDP listeners and restrict port 3389 exposure."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-019"
+            title: "SNMPv1/v2c Cleartext Community String"
+            severity: .High
+            category: "credential-access"
+            mitre_tags: ["attack.credential-access", "attack.discovery", "attack.t1552", "snmp", "cwe-319", "secret"]
+            description: "An SNMPv1 or SNMPv2c packet carried a cleartext community string over UDP 161/162 (value redacted)."
+            remediation: "Migrate to SNMPv3 with authPriv (SHA-256 + AES) and restrict management-plane UDP 161/162 ACLs."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-020"
+            title: "Cleartext POP3/IMAP Credential"
+            severity: .Critical
+            category: "credential-access"
+            mitre_tags: ["attack.credential-access", "attack.t1552", "mail", "cwe-319", "secret"]
+            description: "An unencrypted POP3 PASS or IMAP LOGIN command was observed on TCP 110/143 (credential redacted)."
+            remediation: "Rotate the exposed mail credential and enforce POP3S (995), IMAPS (993), or TLS-wrapped StartTLS."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-021"
+            title: "Cleartext Telnet Session"
+            severity: .High
+            category: "crypto-hygiene"
+            mitre_tags: ["attack.lateral-movement", "attack.t1021", "telnet", "cwe-319"]
+            description: "Unencrypted Telnet traffic (TCP/23) exposes management credentials and command output in cleartext."
+            remediation: "Disable Telnet listeners and migrate remote administration to SSH-2.0 with key-based authentication."
         }
     ]
 }

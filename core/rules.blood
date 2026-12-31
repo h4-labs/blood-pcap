@@ -217,6 +217,33 @@ pub fn builtin_rule_docs() -> Vec<RuleDoc> {
             mitre_tags: ["container", "docker", "attack.execution", "attack.t1610", "cwe-306", "cwe-319"]
             description: "Detects HTTP/1.x requests to Docker daemon API endpoints over unencrypted TCP/2375, which exposes unauthenticated root-equivalent control."
             remediation: "Disable TCP/2375 immediately, bind Docker to a local Unix socket or SSH tunnel, or require mutual TLS on TCP/2376."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-025"
+            title: "Unauthenticated Memcached Command Traffic"
+            severity: .High
+            category: "exposure"
+            mitre_tags: ["memcached", "cleartext", "attack.collection", "attack.impact", "attack.t1190", "cwe-306", "cwe-319"]
+            description: "Detects plaintext ASCII Memcached protocol commands (`get`/`gets`/`set`/`add`/`stats`/`flush_all`/`version`) on TCP/11211 without SASL/TLS."
+            remediation: "Bind Memcached to localhost/private VLANs, disable UDP, and enforce TLS plus SASL authentication."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-026"
+            title: "Unencrypted MongoDB Wire Protocol"
+            severity: .High
+            category: "cleartext-protocol"
+            mitre_tags: ["mongodb", "database", "cleartext", "attack.collection", "attack.t1040", "cwe-319"]
+            description: "Detects plaintext MongoDB wire protocol requests (`OP_MSG` 2013 or `OP_QUERY` 2004) on TCP/27017."
+            remediation: "Enable TLS on MongoDB (`net.tls.mode=requireTLS`), enforce SCRAM/x.509 authentication, and restrict network access."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-027"
+            title: "NTP Mode 6/7 Control or Monlist Query"
+            severity: .Medium
+            category: "amplification"
+            mitre_tags: ["ntp", "amplification", "attack.discovery", "attack.impact", "attack.t1498.002", "cwe-400"]
+            description: "Detects NTP Mode 6 (control) or Mode 7 (private/monlist) packets on UDP/123 used for peer reconnaissance or DRDoS amplification."
+            remediation: "Disable NTP Mode 6/7 (`disable monitor`, `restrict default nomodify nopeer noquery notrap`) on internet-facing servers."
         }
     ]
 }

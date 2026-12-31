@@ -523,3 +523,24 @@ Host: 10.0.0.70:2375
     assert !js.contains("iot_admin_99") && !js.contains("MqttS3cr3t!")
     assert !sr.contains("iot_admin_99") && !sr.contains("MqttS3cr3t!")
 }
+
+test "v0.8.0 Memcached, MongoDB, and NTP mode 6/7 emit PCAP-SEC-025..027" {
+    let mc = std.bytes.of_str("stats\r\n")
+    let p_mc = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 4u8], [10u8, 0u8, 0u8, 80u8], 41001u16, 11211u16, 0x18u8, mc.view_of())
+    let mg: [u8; 21] = [21u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0xddu8, 0x07u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    let p_mg = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 4u8], [10u8, 0u8, 0u8, 81u8], 41002u16, 27017u16, 0x18u8, mg)
+    // NTP Mode 7 (monlist) vs benign Mode 3 (client)
+    let ntp_m7: [u8; 8] = [0x17u8, 0u8, 3u8, 42u8, 0u8, 0u8, 0u8, 0u8]
+    let ntp_m3: [u8; 8] = [0x1bu8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    let p_m7 = build_eth_ipv4_udp([10u8, 0u8, 0u8, 4u8], [10u8, 0u8, 0u8, 82u8], 41003u16, 123u16, ntp_m7)
+    let p_m3 = build_eth_ipv4_udp([10u8, 0u8, 0u8, 4u8], [10u8, 0u8, 0u8, 82u8], 41004u16, 123u16, ntp_m3)
+    let cap = wrap_pcap(1u32, [p_mc, p_mg, p_m7, p_m3], [1700000600u32, 1700000601u32, 1700000602u32, 1700000603u32])
+    let rep = parse_capture_bytes(cap.view_of(), "v080.pcap", default_options())
+    let c25: u64 = 0u64; let c26: u64 = 0u64; let c27: u64 = 0u64
+    for a in rep.alerts {
+        if a.rule_id == "PCAP-SEC-025" { c25 += 1u64 }
+        if a.rule_id == "PCAP-SEC-026" { c26 += 1u64 }
+        if a.rule_id == "PCAP-SEC-027" { c27 += 1u64 }
+    }
+    assert c25 == 1u64 && c26 == 1u64 && c27 == 1u64
+}

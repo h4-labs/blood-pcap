@@ -549,6 +549,60 @@ fn dissect_packet(
                 }
                 .None => {}
             }
+        } else if proto_name == "TCP" && dst_port == 11211u16 && payload.len() >= 5u64 {
+            match detect_memcached_cmd(payload) {
+                .Some(cmd) => {
+                    app_hint = "Memcached"
+                    report.alerts.push(Alert {
+                        rule_id: "PCAP-SEC-025"
+                        severity: .High
+                        packet_index: pkt_idx
+                        file_offset: file_off
+                        timestamp: ts_str.clone()
+                        src_ip: src_ip.clone()
+                        dst_ip: dst_ip.clone()
+                        message: "Unauthenticated Memcached command on TCP/11211 (${cmd})"
+                        evidence: "cmd=${cmd} dport=11211"
+                    })
+                }
+                .None => {}
+            }
+        } else if proto_name == "TCP" && dst_port == 27017u16 && payload.len() >= 16u64 {
+            match detect_mongodb_wire(payload) {
+                .Some(op_name) => {
+                    app_hint = "MongoDB"
+                    report.alerts.push(Alert {
+                        rule_id: "PCAP-SEC-026"
+                        severity: .High
+                        packet_index: pkt_idx
+                        file_offset: file_off
+                        timestamp: ts_str.clone()
+                        src_ip: src_ip.clone()
+                        dst_ip: dst_ip.clone()
+                        message: "Unencrypted MongoDB wire request on TCP/27017 (${op_name})"
+                        evidence: "op=${op_name} dport=27017"
+                    })
+                }
+                .None => {}
+            }
+        } else if proto_name == "UDP" && dst_port == 123u16 && payload.len() >= 8u64 {
+            match detect_ntp_ctrl(payload) {
+                .Some(mode) => {
+                    app_hint = "NTP"
+                    report.alerts.push(Alert {
+                        rule_id: "PCAP-SEC-027"
+                        severity: .Medium
+                        packet_index: pkt_idx
+                        file_offset: file_off
+                        timestamp: ts_str.clone()
+                        src_ip: src_ip.clone()
+                        dst_ip: dst_ip.clone()
+                        message: "NTP Mode ${mode} control/monlist packet on UDP/123"
+                        evidence: "mode=${mode} dport=123"
+                    })
+                }
+                .None => {}
+            }
         } else if proto_name == "TCP" && (dst_port == 23u16 || src_port == 23u16) && payload.len() > 0u64 {
             app_hint = "Telnet"
             report.alerts.push(Alert {
@@ -1167,4 +1221,35 @@ fn detect_docker_api_http(payload: [u8]) -> Option<str> {
     } else {
         .None
     }
+}
+
+fn detect_memcached_cmd(payload: [u8]) -> Option<str> {
+    if payload.len() < 5u64 { return .None }
+    let cap = if payload.len() < 64u64 { payload.len() } else { 64u64 }
+    let s = std.text.from_utf8_lossy(payload[0u64..cap])
+    if s.starts_with("flush_all") && (s.contains("\r\n") || s.contains(" ")) { .Some("flush_all") }
+    else if s.starts_with("stats\r\n") || s.starts_with("stats ") { .Some("stats") }
+    else if s.starts_with("version\r\n") { .Some("version") }
+    else if s.starts_with("gets ") && s.contains("\r\n") { .Some("gets") }
+    else if s.starts_with("get ") && s.contains("\r\n") { .Some("get") }
+    else if s.starts_with("set ") && s.contains("\r\n") { .Some("set") }
+    else if s.starts_with("add ") && s.contains("\r\n") { .Some("add") }
+    else { .None }
+}
+
+fn detect_mongodb_wire(payload: [u8]) -> Option<str> {
+    if payload.len() < 16u64 { return .None }
+    let msg_len = read_u32_e(payload, 0u64, true) ?? 0u32
+    let resp_to = read_u32_e(payload, 8u64, true) ?? 1u32
+    let op_code = read_u32_e(payload, 12u64, true) ?? 0u32
+    if resp_to != 0u32 || msg_len < 16u32 || msg_len > 16777216u32 { return .None }
+    if op_code == 2013u32 { .Some("OP_MSG") }
+    else if op_code == 2004u32 { .Some("OP_QUERY") }
+    else { .None }
+}
+
+fn detect_ntp_ctrl(payload: [u8]) -> Option<u8> {
+    if payload.len() < 8u64 { return .None }
+    let mode = payload[0] & 0x07u8
+    if mode == 6u8 || mode == 7u8 { .Some(mode) } else { .None }
 }

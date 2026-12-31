@@ -482,3 +482,44 @@ test "v0.6.0 SNMPv2c community, POP3/IMAP credentials redacted, and Telnet emit 
     let sf = emit_sarif(rep)
     assert !sf.contains("PrivComm99") && !sf.contains("PopSecret42") && !sf.contains("ImapSecret99")
 }
+
+
+test "v0.7.0 Modbus write, MQTT CONNECT cred redaction, and Docker API emit PCAP-SEC-022..024" {
+    let mb_w: [u8; 12] = [0u8, 1u8, 0u8, 0u8, 0u8, 6u8, 1u8, 0x05u8, 0u8, 0u8, 0xffu8, 0u8]
+    let p_mb_w = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 1u8], [10u8, 0u8, 0u8, 50u8], 40001u16, 502u16, 0x18u8, mb_w)
+    let mb_r: [u8; 12] = [0u8, 2u8, 0u8, 0u8, 0u8, 6u8, 1u8, 0x01u8, 0u8, 0u8, 0u8, 1u8]
+    let p_mb_r = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 1u8], [10u8, 0u8, 0u8, 50u8], 40002u16, 502u16, 0x18u8, mb_r)
+    let mqtt = std.bytes.Bytes.new()
+    let m_user = std.bytes.of_str("iot_admin_99")
+    let m_pass = std.bytes.of_str("MqttS3cr3t!")
+    let m_cid = std.bytes.of_str("c1")
+    let rem = 10u64 + 2u64 + m_cid.len() + 2u64 + m_user.len() + 2u64 + m_pass.len()
+    mqtt.push_byte(0x10u8); mqtt.push_byte(rem.to_u8())
+    mqtt.push_byte(0u8); mqtt.push_byte(4u8); mqtt.push_str("MQTT")
+    mqtt.push_byte(4u8); mqtt.push_byte(0xc2u8); mqtt.push_byte(0u8); mqtt.push_byte(60u8)
+    mqtt.push_byte(0u8); mqtt.push_byte(m_cid.len().to_u8()); mqtt.push_bytes(m_cid.view_of())
+    mqtt.push_byte(0u8); mqtt.push_byte(m_user.len().to_u8()); mqtt.push_bytes(m_user.view_of())
+    mqtt.push_byte(0u8); mqtt.push_byte(m_pass.len().to_u8()); mqtt.push_bytes(m_pass.view_of())
+    let p_mqtt = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 2u8], [10u8, 0u8, 0u8, 60u8], 40003u16, 1883u16, 0x18u8, mqtt.view_of())
+    let mq_a: [u8; 16] = [0x10u8, 14u8, 0u8, 4u8, 0x4du8, 0x51u8, 0x54u8, 0x54u8, 4u8, 0x02u8, 0u8, 60u8, 0u8, 2u8, 0x63u8, 0x32u8]
+    let p_mq_a = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 2u8], [10u8, 0u8, 0u8, 60u8], 40004u16, 1883u16, 0x18u8, mq_a)
+    let dk = std.bytes.of_str("POST /containers/create HTTP/1.1
+Host: 10.0.0.70:2375
+
+")
+    let p_dk = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 3u8], [10u8, 0u8, 0u8, 70u8], 40005u16, 2375u16, 0x18u8, dk.view_of())
+
+    let cap = wrap_pcap(1u32, [p_mb_w, p_mb_r, p_mqtt, p_mq_a, p_dk], [1700000500u32, 1700000501u32, 1700000502u32, 1700000503u32, 1700000504u32])
+    let rep = parse_capture_bytes(cap.view_of(), "v070.pcap", default_options())
+    let c22: u64 = 0u64; let c23: u64 = 0u64; let c24: u64 = 0u64
+    for a in rep.alerts {
+        if a.rule_id == "PCAP-SEC-022" { c22 += 1u64 }
+        if a.rule_id == "PCAP-SEC-023" { c23 += 1u64 }
+        if a.rule_id == "PCAP-SEC-024" { c24 += 1u64 }
+    }
+    assert c22 == 1u64 && c23 == 1u64 && c24 == 1u64
+    let js = emit_report_json(rep)
+    let sr = emit_sarif(rep)
+    assert !js.contains("iot_admin_99") && !js.contains("MqttS3cr3t!")
+    assert !sr.contains("iot_admin_99") && !sr.contains("MqttS3cr3t!")
+}

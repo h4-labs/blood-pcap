@@ -8,7 +8,7 @@ BIN = sys.argv[1]
 PCAP = sys.argv[2]
 
 reqs = [
-    {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
+    {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2026-07-28"}},
     {"jsonrpc": "2.0", "method": "notifications/initialized"},
     {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
     {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "pcap_info", "arguments": {"path": PCAP}}},
@@ -31,6 +31,8 @@ by_id = {m.get("id"): m for m in msgs}
 
 assert len(msgs) == 14, f"expected 14 responses, got {len(msgs)}"
 assert by_id[1]["result"]["serverInfo"]["name"] == "blood-pcap"
+assert by_id[1]["result"]["serverInfo"]["version"] == "0.9.1"
+assert by_id[1]["result"]["protocolVersion"] == "2026-07-28"
 assert len(by_id[2]["result"]["tools"]) == 8
 rep = json.loads(by_id[3]["result"]["content"][0]["text"])
 assert rep["schema"] == "blood-pcap-report/v1"

@@ -22,7 +22,7 @@ Zero-authority PCAP / PCAPNG packet parser, flow aggregator, DNS tunneling & com
 
 > **Note:** Blood `0.0.28` is pre-alpha and `blood-pcap` is pre-1.0 (`v0.x`). Pure-Blood SHA-256 (`core/sha256.blood`) is used solely for non-secret JA4 fingerprinting and deterministic SipHash key seeding — not for secret cryptography.
 
-## Verified metrics (`v0.9.0`)
+## Verified metrics (`v0.9.1`)
 
 | Metric | Value |
 | --- | --- |

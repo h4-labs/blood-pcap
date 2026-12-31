@@ -1,6 +1,6 @@
 # blood-pcap
 
-Zero-authority PCAP / PCAPNG packet parser, flow aggregator, DNS tunneling & compression-loop guard, TLS **JA4** fingerprinter, credential-redacting HTTP inspector, MITRE ATT&CK tag filter, and network threat detector written in pure **Blood `0.0.28`** (`3,406` LOC, `deps: []`, `caps: []` core).
+Zero-authority PCAP / PCAPNG packet parser, flow aggregator, DNS tunneling & compression-loop guard, TLS **JA4** fingerprinter, credential-redacting HTTP inspector, MITRE ATT&CK tag filter, and network threat detector written in pure **Blood `0.0.28`** (`4,323` LOC, `deps: []`, `caps: []` core).
 
 ## Why this architecture is unique
 
@@ -26,10 +26,10 @@ Zero-authority PCAP / PCAPNG packet parser, flow aggregator, DNS tunneling & com
 
 | Metric | Value |
 | --- | --- |
-| Rules (`PCAP-SEC-001..015`) | `15` MITRE/CWE-tagged rules |
+| Rules (`PCAP-SEC-001..024`) | `24` MITRE/CWE-tagged rules |
 | WebAssembly (`blood-pcap.wasm`) | `353,984 B` raw, **0 host imports**, reproducible SHA-256 `0465ad02ce751a6a90b8c9013f75830a4e62f6e03e32159531e08dd86815f219` |
 | Compiler checks (`blood check`, `blood lint`) | `ok: check`, **`0` lint findings** |
-| Unit, formal model, and property tests | `12/12` pass (`blood test`) + `2/2` × `50` seeds (`100` cases) |
+| Unit, formal model, and property tests | `15/15` pass (`blood test`) |
 | Compile-time capability leak controls | `9/9` rejected with `service_wiring` |
 | MCP stdio test suite | `14/14` checks pass (**8** read-only tools, JSON-RPC errors `-32600/-32601/-32602/-32700`) |
 | Self-audit via `h4-labs/blood-sbom` | `blood_pcap_core`: `none/none`, `blood_pcap_wasm`: `none/none`, `blood_pcap`: `Env,Fs,Stdio` (`0` over-privileged) |

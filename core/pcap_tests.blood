@@ -544,3 +544,23 @@ test "v0.8.0 Memcached, MongoDB, and NTP mode 6/7 emit PCAP-SEC-025..027" {
     }
     assert c25 == 1u64 && c26 == 1u64 && c27 == 1u64
 }
+
+test "v0.9.0 WinRM, Elasticsearch, and cleartext K8s API emit PCAP-SEC-028..030" {
+    let wrm = std.bytes.of_str("POST /wsman HTTP/1.1\r\nHost: srv01:5985\r\n\r\n")
+    let p_wrm = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 5u8], [10u8, 0u8, 0u8, 90u8], 42001u16, 5985u16, 0x18u8, wrm.view_of())
+    let es = std.bytes.of_str("GET /_cat/indices HTTP/1.1\r\nHost: es01:9200\r\n\r\n")
+    let p_es = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 5u8], [10u8, 0u8, 0u8, 91u8], 42002u16, 9200u16, 0x18u8, es.view_of())
+    let k8s = std.bytes.of_str("GET /api/v1/pods HTTP/1.1\r\nHost: k8s01:8080\r\n\r\n")
+    let p_k8s = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 5u8], [10u8, 0u8, 0u8, 92u8], 42003u16, 8080u16, 0x18u8, k8s.view_of())
+    let benign = std.bytes.of_str("GET /healthz HTTP/1.1\r\nHost: web:8080\r\n\r\n")
+    let p_ben = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 5u8], [10u8, 0u8, 0u8, 93u8], 42004u16, 8080u16, 0x18u8, benign.view_of())
+    let cap = wrap_pcap(1u32, [p_wrm, p_es, p_k8s, p_ben], [1700000700u32, 1700000701u32, 1700000702u32, 1700000703u32])
+    let rep = parse_capture_bytes(cap.view_of(), "v090.pcap", default_options())
+    let c28: u64 = 0u64; let c29: u64 = 0u64; let c30: u64 = 0u64
+    for a in rep.alerts {
+        if a.rule_id == "PCAP-SEC-028" { c28 += 1u64 }
+        if a.rule_id == "PCAP-SEC-029" { c29 += 1u64 }
+        if a.rule_id == "PCAP-SEC-030" { c30 += 1u64 }
+    }
+    assert c28 == 1u64 && c29 == 1u64 && c30 == 1u64
+}

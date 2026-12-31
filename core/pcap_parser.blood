@@ -603,6 +603,60 @@ fn dissect_packet(
                 }
                 .None => {}
             }
+        } else if proto_name == "TCP" && dst_port == 5985u16 && payload.len() >= 10u64 {
+            match detect_winrm_http(payload) {
+                .Some(method) => {
+                    app_hint = "WinRM"
+                    report.alerts.push(Alert {
+                        rule_id: "PCAP-SEC-028"
+                        severity: .High
+                        packet_index: pkt_idx
+                        file_offset: file_off
+                        timestamp: ts_str.clone()
+                        src_ip: src_ip.clone()
+                        dst_ip: dst_ip.clone()
+                        message: "Unencrypted WinRM HTTP request on TCP/5985 (${method} /wsman)"
+                        evidence: "method=${method} dport=5985"
+                    })
+                }
+                .None => {}
+            }
+        } else if proto_name == "TCP" && dst_port == 9200u16 && payload.len() >= 10u64 {
+            match detect_elastic_http(payload) {
+                .Some(method) => {
+                    app_hint = "Elasticsearch"
+                    report.alerts.push(Alert {
+                        rule_id: "PCAP-SEC-029"
+                        severity: .High
+                        packet_index: pkt_idx
+                        file_offset: file_off
+                        timestamp: ts_str.clone()
+                        src_ip: src_ip.clone()
+                        dst_ip: dst_ip.clone()
+                        message: "Unauthenticated Elasticsearch HTTP API request on TCP/9200 (${method})"
+                        evidence: "method=${method} dport=9200"
+                    })
+                }
+                .None => {}
+            }
+        } else if proto_name == "TCP" && (dst_port == 8080u16 || dst_port == 6443u16) && payload.len() >= 10u64 {
+            match detect_k8s_http(payload) {
+                .Some(method) => {
+                    app_hint = "Kubernetes"
+                    report.alerts.push(Alert {
+                        rule_id: "PCAP-SEC-030"
+                        severity: .Critical
+                        packet_index: pkt_idx
+                        file_offset: file_off
+                        timestamp: ts_str.clone()
+                        src_ip: src_ip.clone()
+                        dst_ip: dst_ip.clone()
+                        message: "Cleartext Kubernetes API HTTP request on TCP/${dst_port} (${method})"
+                        evidence: "method=${method} dport=${dst_port}"
+                    })
+                }
+                .None => {}
+            }
         } else if proto_name == "TCP" && (dst_port == 23u16 || src_port == 23u16) && payload.len() > 0u64 {
             app_hint = "Telnet"
             report.alerts.push(Alert {
@@ -1252,4 +1306,42 @@ fn detect_ntp_ctrl(payload: [u8]) -> Option<u8> {
     if payload.len() < 8u64 { return .None }
     let mode = payload[0] & 0x07u8
     if mode == 6u8 || mode == 7u8 { .Some(mode) } else { .None }
+}
+
+fn http_method_prefix(payload: [u8]) -> Option<(str, str)> {
+    if payload.len() < 10u64 { return .None }
+    let cap = if payload.len() < 256u64 { payload.len() } else { 256u64 }
+    let s = std.text.from_utf8_lossy(payload[0u64..cap])
+    if s.starts_with("GET ") { .Some(("GET", s)) }
+    else if s.starts_with("POST ") { .Some(("POST", s)) }
+    else if s.starts_with("PUT ") { .Some(("PUT", s)) }
+    else if s.starts_with("DELETE ") { .Some(("DELETE", s)) }
+    else { .None }
+}
+
+fn detect_winrm_http(payload: [u8]) -> Option<str> {
+    match http_method_prefix(payload) {
+        .Some((m, s)) => if s.contains("/wsman") { .Some(m) } else { .None }
+        .None => .None
+    }
+}
+
+fn detect_elastic_http(payload: [u8]) -> Option<str> {
+    match http_method_prefix(payload) {
+        .Some((m, s)) => {
+            if s.contains("/_cat/") || s.contains("/_cluster/") || s.contains("/_search") || s.contains("/_all") {
+                .Some(m)
+            } else { .None }
+        }
+        .None => .None
+    }
+}
+
+fn detect_k8s_http(payload: [u8]) -> Option<str> {
+    match http_method_prefix(payload) {
+        .Some((m, s)) => {
+            if s.contains("/api/v1/") || s.contains("/apis/") { .Some(m) } else { .None }
+        }
+        .None => .None
+    }
 }

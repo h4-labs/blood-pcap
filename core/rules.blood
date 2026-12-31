@@ -244,6 +244,33 @@ pub fn builtin_rule_docs() -> Vec<RuleDoc> {
             mitre_tags: ["ntp", "amplification", "attack.discovery", "attack.impact", "attack.t1498.002", "cwe-400"]
             description: "Detects NTP Mode 6 (control) or Mode 7 (private/monlist) packets on UDP/123 used for peer reconnaissance or DRDoS amplification."
             remediation: "Disable NTP Mode 6/7 (`disable monitor`, `restrict default nomodify nopeer noquery notrap`) on internet-facing servers."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-028"
+            title: "Unencrypted WinRM HTTP Request (TCP/5985)"
+            severity: .High
+            category: "lateral-movement"
+            mitre_tags: ["winrm", "cleartext", "attack.lateral-movement", "attack.t1021.006", "cwe-319"]
+            description: "Detects unencrypted WinRM HTTP `/wsman` requests on TCP/5985, exposing remote management traffic without TLS."
+            remediation: "Disable WinRM HTTP listener on TCP/5985 and require WinRM over HTTPS (TCP/5986) with Kerberos/channel binding."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-029"
+            title: "Unauthenticated Elasticsearch HTTP API (TCP/9200)"
+            severity: .High
+            category: "exposure"
+            mitre_tags: ["elasticsearch", "datastore", "cleartext", "attack.collection", "attack.t1190", "cwe-306", "cwe-319"]
+            description: "Detects plaintext HTTP requests to Elasticsearch API paths (`/_cat/`, `/_cluster/`, `/_search`, `/_all`) on TCP/9200."
+            remediation: "Enable TLS and X-Pack/OIDC authentication on Elasticsearch and restrict TCP/9200 to trusted private subnets."
+        },
+        RuleDoc {
+            rule_id: "PCAP-SEC-030"
+            title: "Cleartext Kubernetes API Server Request"
+            severity: .Critical
+            category: "cloud-native"
+            mitre_tags: ["kubernetes", "container", "cleartext", "attack.discovery", "attack.t1613", "cwe-319"]
+            description: "Detects unencrypted HTTP requests targeting Kubernetes API paths (`/api/v1/`, `/apis/`) on TCP/8080 or TCP/6443."
+            remediation: "Disable the insecure Kubernetes API port (`--insecure-port=0`) and enforce TLS with RBAC and client certs/OIDC."
         }
     ]
 }

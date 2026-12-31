@@ -495,6 +495,60 @@ fn dissect_packet(
                 }
                 .None => {}
             }
+        } else if proto_name == "TCP" && (dst_port == 502u16 || src_port == 502u16) && payload.len() >= 8u64 {
+            match detect_modbus_write(payload) {
+                .Some(fc) => {
+                    app_hint = "Modbus/TCP"
+                    report.alerts.push(Alert {
+                        rule_id: "PCAP-SEC-022"
+                        severity: .Critical
+                        packet_index: pkt_idx
+                        file_offset: file_off
+                        timestamp: ts_str.clone()
+                        src_ip: src_ip.clone()
+                        dst_ip: dst_ip.clone()
+                        message: "Unauthenticated Modbus/TCP write command observed (FC=${fc})"
+                        evidence: "proto=modbus-tcp fc=${fc} dport=${dst_port}"
+                    })
+                }
+                .None => {}
+            }
+        } else if proto_name == "TCP" && dst_port == 1883u16 && payload.len() >= 10u64 {
+            match detect_mqtt_connect_creds(payload) {
+                .Some((level, has_user, has_pass)) => {
+                    app_hint = "MQTT"
+                    report.alerts.push(Alert {
+                        rule_id: "PCAP-SEC-023"
+                        severity: .Critical
+                        packet_index: pkt_idx
+                        file_offset: file_off
+                        timestamp: ts_str.clone()
+                        src_ip: src_ip.clone()
+                        dst_ip: dst_ip.clone()
+                        message: "Cleartext MQTT CONNECT credentials observed (proto=v${level}, values redacted)"
+                        evidence: "proto=v${level} user=${has_user} pass=${has_pass} [REDACTED]"
+                    })
+                }
+                .None => {}
+            }
+        } else if proto_name == "TCP" && dst_port == 2375u16 && payload.len() >= 8u64 {
+            match detect_docker_api_http(payload) {
+                .Some(method) => {
+                    app_hint = "Docker-API"
+                    report.alerts.push(Alert {
+                        rule_id: "PCAP-SEC-024"
+                        severity: .Critical
+                        packet_index: pkt_idx
+                        file_offset: file_off
+                        timestamp: ts_str.clone()
+                        src_ip: src_ip.clone()
+                        dst_ip: dst_ip.clone()
+                        message: "Unencrypted Docker Remote API request on TCP/2375 (${method})"
+                        evidence: "method=${method} dport=2375"
+                    })
+                }
+                .None => {}
+            }
         } else if proto_name == "TCP" && (dst_port == 23u16 || src_port == 23u16) && payload.len() > 0u64 {
             app_hint = "Telnet"
             report.alerts.push(Alert {
@@ -1046,4 +1100,71 @@ priv fn detect_pop3_imap_cred(payload: [u8], is_pop3: bool, is_imap: bool) -> Op
         }
     }
     .None
+}
+
+
+fn detect_modbus_write(payload: [u8]) -> Option<u8> {
+    if payload.len() < 8u64 { return .None }
+    // MBAP Protocol Identifier must be 0x0000 for Modbus/TCP
+    if payload[2] != 0u8 || payload[3] != 0u8 { return .None }
+    let mbap_len = payload[4].to_u64() * 256u64 + payload[5].to_u64()
+    if mbap_len < 2u64 || mbap_len > payload.len() - 6u64 { return .None }
+    let fc = payload[7]
+    if fc == 0x05u8 || fc == 0x06u8 || fc == 0x0fu8 || fc == 0x10u8 || fc == 0x16u8 || fc == 0x17u8 {
+        .Some(fc)
+    } else {
+        .None
+    }
+}
+
+fn detect_mqtt_connect_creds(payload: [u8]) -> Option<(u8, bool, bool)> {
+    if payload.len() < 10u64 { return .None }
+    if (payload[0] & 0xf0u8) != 0x10u8 { return .None }
+    // Decode MQTT variable-length Remaining Length (1..4 bytes)
+    let pos: u64 = 1u64
+    let rem: u64 = 0u64
+    let mult: u64 = 1u64
+    let done = for _ in 0u64..4u64 {
+        if pos >= payload.len() { return .None }
+        let eb = payload[pos]
+        pos += 1u64
+        rem += (eb & 0x7fu8).to_u64() * mult
+        if (eb & 0x80u8) == 0u8 { break true }
+        mult *= 128u64
+    } else { false }
+    if !done || rem < 6u64 || pos + 4u64 > payload.len() { return .None }
+    let name_len = payload[pos].to_u64() * 256u64 + payload[pos + 1u64].to_u64()
+    pos += 2u64
+    if pos + name_len + 2u64 > payload.len() { return .None }
+    let is_mqtt = (name_len == 4u64 && payload[pos] == 0x4du8 && payload[pos + 1u64] == 0x51u8 && payload[pos + 2u64] == 0x54u8 && payload[pos + 3u64] == 0x54u8)
+        || (name_len == 6u64 && payload[pos] == 0x4du8 && payload[pos + 1u64] == 0x51u8 && payload[pos + 2u64] == 0x49u8 && payload[pos + 3u64] == 0x73u8 && payload[pos + 4u64] == 0x64u8 && payload[pos + 5u64] == 0x70u8)
+    if !is_mqtt { return .None }
+    pos += name_len
+    let level = payload[pos]
+    let flags = payload[pos + 1u64]
+    if level != 3u8 && level != 4u8 && level != 5u8 { return .None }
+    let has_user = (flags & 0x80u8) != 0u8
+    let has_pass = (flags & 0x40u8) != 0u8
+    if has_user || has_pass {
+        .Some((level, has_user, has_pass))
+    } else {
+        .None
+    }
+}
+
+fn detect_docker_api_http(payload: [u8]) -> Option<str> {
+    if payload.len() < 8u64 { return .None }
+    let cap = if payload.len() < 256u64 { payload.len() } else { 256u64 }
+    let s = std.text.from_utf8_lossy(payload[0u64..cap])
+    let method = if s.starts_with("GET ") { "GET" }
+        else if s.starts_with("POST ") { "POST" }
+        else if s.starts_with("PUT ") { "PUT" }
+        else if s.starts_with("DELETE ") { "DELETE" }
+        else { return .None }
+    if s.contains("/containers/") || s.contains("/images/") || s.contains("/exec")
+        || s.contains("/_ping") || s.contains("/v1.") || s.contains("/info HTTP") || s.contains("/version HTTP") {
+        .Some(method)
+    } else {
+        .None
+    }
 }

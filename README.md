@@ -1,6 +1,6 @@
 # blood-pcap
 
-Zero-authority PCAP / PCAPNG packet parser, flow aggregator, DNS tunneling & compression-loop guard, TLS **JA4** fingerprinter, credential-redacting HTTP inspector, MITRE ATT&CK tag filter, and network threat detector written in pure **Blood `0.0.27`** (`3,406` LOC, `deps: []`, `caps: []` core).
+Zero-authority PCAP / PCAPNG packet parser, flow aggregator, DNS tunneling & compression-loop guard, TLS **JA4** fingerprinter, credential-redacting HTTP inspector, MITRE ATT&CK tag filter, and network threat detector written in pure **Blood `0.0.28`** (`4,323` LOC, `deps: []`, `caps: []` core).
 
 ## Why this architecture is unique
 
@@ -17,19 +17,19 @@ Zero-authority PCAP / PCAPNG packet parser, flow aggregator, DNS tunneling & com
   - **DNS:** RFC 1035 dissection (A/AAAA/CNAME/NS/PTR/TXT), pointer-compression cycle guard (`PCAP-SEC-002`), label Shannon entropy & tunneling alert (`PCAP-SEC-001`).
   - **TLS + JA4:** ClientHello/ServerHello parsing with GREASE filtering, SNI, ALPN, supported versions, signature algorithms, pure-Blood FIPS 180-4 SHA-256 **JA4** fingerprint (`t13d0203h2_<12hex>_<12hex>`), and deprecated TLS/weak cipher alerts (`PCAP-SEC-006`).
   - **HTTP/1.x:** cleartext request/response parsing with strict credential redaction (`Authorization`, `password=`, `token=`, `api_key=`, `secret=` — never emitted; `PCAP-SEC-003`) and suspicious LOLBin/scripting User-Agent to raw IPv4 alerts (`PCAP-SEC-007`).
-  - **Protocol & coercion detectors (`PCAP-SEC-011..021`):** SMBv1 downgrade (`PCAP-SEC-011`), cleartext FTP `PASS` (redacted) & SSH-1.x (`PCAP-SEC-012`), LLMNR/NBT-NS poisoning/coercion responses (`PCAP-SEC-013`), cleartext HTTP/2 `h2c` preface (`PCAP-SEC-014`), cleartext Redis/SMTP `AUTH` (redacted; `PCAP-SEC-015`), Kerberos v5 AS-REQ/TGS-REQ RC4-HMAC `etype 23` (`PCAP-SEC-016`), cleartext LDAP Simple Bind (password redacted; `PCAP-SEC-017`), legacy RDP X.224 without TLS/NLA (`PCAP-SEC-018`), SNMPv1/v2c cleartext community strings (redacted; `PCAP-SEC-019`), cleartext POP3/IMAP credentials (redacted; `PCAP-SEC-020`), and cleartext Telnet TCP/23 (`PCAP-SEC-021`).
+  - **Protocol & coercion detectors (`PCAP-SEC-011..024`):** SMBv1 downgrade (`PCAP-SEC-011`), cleartext FTP `PASS` (redacted) & SSH-1.x (`PCAP-SEC-012`), LLMNR/NBT-NS poisoning/coercion responses (`PCAP-SEC-013`), cleartext HTTP/2 `h2c` preface (`PCAP-SEC-014`), cleartext Redis/SMTP `AUTH` (redacted; `PCAP-SEC-015`), Kerberos v5 AS-REQ/TGS-REQ RC4-HMAC `etype 23` (`PCAP-SEC-016`), cleartext LDAP Simple Bind (password redacted; `PCAP-SEC-017`), legacy RDP X.224 without TLS/NLA (`PCAP-SEC-018`), SNMPv1/v2c cleartext community strings (redacted; `PCAP-SEC-019`), cleartext POP3/IMAP credentials (redacted; `PCAP-SEC-020`), cleartext Telnet TCP/23 (`PCAP-SEC-021`), unauthenticated Modbus/TCP write commands (`PCAP-SEC-022`), cleartext MQTT CONNECT credentials (redacted; `PCAP-SEC-023`), and unencrypted Docker Remote API TCP/2375 (`PCAP-SEC-024`).
   - **Keyed flow analytics:** `std.SecureMap` (SipHash-1-3) for flow aggregation, periodic beaconing jitter CV (`PCAP-SEC-004`), TCP SYN scan/sweep (`PCAP-SEC-005`), ARP IP-to-MAC spoofing conflicts (`PCAP-SEC-009`), and oversized ICMP payloads (`PCAP-SEC-010`).
 
-> **Note:** Blood `0.0.27` is pre-alpha and `blood-pcap` is pre-1.0 (`v0.x`). Pure-Blood SHA-256 (`core/sha256.blood`) is used solely for non-secret JA4 fingerprinting and deterministic SipHash key seeding — not for secret cryptography.
+> **Note:** Blood `0.0.28` is pre-alpha and `blood-pcap` is pre-1.0 (`v0.x`). Pure-Blood SHA-256 (`core/sha256.blood`) is used solely for non-secret JA4 fingerprinting and deterministic SipHash key seeding — not for secret cryptography.
 
-## Verified metrics (`v0.6.0`)
+## Verified metrics (`v0.7.0`)
 
 | Metric | Value |
 | --- | --- |
-| Rules (`PCAP-SEC-001..015`) | `15` MITRE/CWE-tagged rules |
-| WebAssembly (`blood-pcap.wasm`) | `343,517 B` raw, **0 host imports**, reproducible SHA-256 `8c39a827f0188ca518cef0eca81f6109b7217201adb2d0435a18d573d4295e87` |
+| Rules (`PCAP-SEC-001..024`) | `24` MITRE/CWE-tagged rules |
+| WebAssembly (`blood-pcap.wasm`) | `353,984 B` raw, **0 host imports**, reproducible SHA-256 `0465ad02ce751a6a90b8c9013f75830a4e62f6e03e32159531e08dd86815f219` |
 | Compiler checks (`blood check`, `blood lint`) | `ok: check`, **`0` lint findings** |
-| Unit, formal model, and property tests | `12/12` pass (`blood test`) + `2/2` × `50` seeds (`100` cases) |
+| Unit, formal model, and property tests | `15/15` pass (`blood test`) |
 | Compile-time capability leak controls | `9/9` rejected with `service_wiring` |
 | MCP stdio test suite | `14/14` checks pass (**8** read-only tools, JSON-RPC errors `-32600/-32601/-32602/-32700`) |
 | Self-audit via `h4-labs/blood-sbom` | `blood_pcap_core`: `none/none`, `blood_pcap_wasm`: `none/none`, `blood_pcap`: `Env,Fs,Stdio` (`0` over-privileged) |

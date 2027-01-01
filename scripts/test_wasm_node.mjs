@@ -38,13 +38,41 @@ async function runCall(inputBytes, filename, fmt) {
   }
 }
 
+async function runDiffCall(baseStr, headStr, fmt) {
+  const inst = await WebAssembly.instantiate(mod, {});
+  const w = inst.exports;
+  if (typeof w.__wasm_call_ctors === "function") w.__wasm_call_ctors();
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const bb = enc.encode(baseStr), hb = enc.encode(headStr), fm = enc.encode(fmt);
+  const bl = Math.max(1, bb.length), hl = Math.max(1, hb.length), fl = Math.max(1, fm.length);
+  const bP = w.blood_alloc(bl, 16) >>> 0, hP = w.blood_alloc(hl, 16) >>> 0, fP = w.blood_alloc(fl, 16) >>> 0;
+  let outCap = Math.max(131072, (bb.length + hb.length) * 4), outP = w.blood_alloc(outCap, 16) >>> 0, trapped = false;
+  try {
+    new Uint8Array(w.memory.buffer, bP, bb.length).set(bb);
+    new Uint8Array(w.memory.buffer, hP, hb.length).set(hb);
+    new Uint8Array(w.memory.buffer, fP, fm.length).set(fm);
+    let n = w.bpcap_diff(bP, bb.length, hP, hb.length, fP, fm.length, outP, outCap);
+    if (n < 0) {
+      w.blood_free(outP, outCap);
+      outCap = (-n) + 64;
+      outP = w.blood_alloc(outCap, 16) >>> 0;
+      n = w.bpcap_diff(bP, bb.length, hP, hb.length, fP, fm.length, outP, outCap);
+    }
+    assert.ok(n >= 0, `bpcap_diff returned ${n}`);
+    return dec.decode(new Uint8Array(w.memory.buffer, outP, n));
+  } catch (e) { trapped = true; throw e; }
+  finally {
+    if (!trapped) { w.blood_free(bP, bl); w.blood_free(hP, hl); w.blood_free(fP, fl); w.blood_free(outP, outCap); }
+  }
+}
+
 const rulesOut = JSON.parse(await runCall(new Uint8Array(0), "rules", "rules"));
 assert.equal(rulesOut.rules.length, 36);
-console.log("PASS [2/4]: rules JSON (36 PCAP-SEC rules)");
+console.log("PASS [2/6]: rules JSON (36 PCAP-SEC rules)");
 
 const badOut = JSON.parse(await runCall(new Uint8Array([1, 2, 3, 4]), "bad.pcap", "json"));
 assert.equal(badOut.format, "unknown");
-console.log("PASS [3/4]: malformed input rejected safely");
+console.log("PASS [3/6]: malformed input rejected safely");
 
 if (pcapPath && fs.existsSync(pcapPath)) {
   const pcap = new Uint8Array(fs.readFileSync(pcapPath));
@@ -59,12 +87,27 @@ if (pcapPath && fs.existsSync(pcapPath)) {
   assert.ok(htmlOut.includes("default-src 'none'; style-src 'unsafe-inline';"));
   assert.ok(htmlOut.includes("<svg"));
   assert.ok(!htmlOut.includes("<script"));
-  console.log(`PASS [4/4]: real capture parsed in 0-import wasm32 (pkts=${rep.stats.total_packets}, flows=${rep.stats.flows}, dns=${rep.stats.dns}, tls=${rep.stats.tls}, http=${rep.stats.http}, alerts=${rep.alerts.length}, html=${htmlOut.length}B)`);
+  console.log(`PASS [4/6]: real capture parsed in 0-import wasm32 (pkts=${rep.stats.total_packets}, flows=${rep.stats.flows}, dns=${rep.stats.dns}, tls=${rep.stats.tls}, http=${rep.stats.http}, alerts=${rep.alerts.length}, html=${htmlOut.length}B)`);
 } else {
   const junitOut = await runCall(new Uint8Array([1, 2, 3, 4]), "bad.pcap", "junit");
   assert.ok(junitOut.includes("<testsuites name=\"blood-pcap\">"));
   const htmlOut = await runCall(new Uint8Array([1, 2, 3, 4]), "bad.pcap", "html");
   assert.ok(htmlOut.includes("default-src 'none'; style-src 'unsafe-inline';") && !htmlOut.includes("<script"));
-  console.log("PASS [4/4]: html dossier verified on fallback input (no file arg)");
+  console.log("PASS [4/6]: html dossier verified on fallback input (no file arg)");
 }
+
+const bDiff = JSON.stringify({ schema: "blood-pcap-report/v1", source: "a<1>.pcap", alerts: [{ rule_id: "PCAP-SEC-004", severity: "high", src_ip: "10.0.0.1", dst_ip: "198.51.100.7", message: "old" }], tls: [], dns: [], http: [] });
+const hDiff = JSON.stringify({ schema: "blood-pcap-report/v1", source: "b<2>.pcap", alerts: [], tls: [{ is_server: true, ja4s: "t120200_bad", sni: "<script>x</script>", weak: true, weak_reason: "RC4" }], dns: [{ qname: "loop.test", loop_blocked: true, max_label_len: 9 }], http: [{ credential_hint: true, host: "h.local", method_or_status: "POST", credential_kind: "basic" }] });
+const dJson = JSON.parse(await runDiffCall(bDiff, hDiff, "json"));
+assert.equal(dJson.schema, "blood-pcap-diff/v1");
+assert.equal(dJson.verdict, "mixed");
+assert.equal(dJson.introduced_count, 3);
+assert.equal(dJson.fixed_count, 1);
+assert.equal(dJson.new_ja4_count, 1);
+const dSvg = await runDiffCall(bDiff, hDiff, "svg");
+assert.ok(dSvg.includes("<svg") && dSvg.includes('data-verdict="mixed"') && !dSvg.includes("<script") && dSvg.includes("&lt;script&gt;"));
+console.log(`PASS [5/6]: bpcap_diff JSON + XSS-safe zero-script SVG (verdict=${dJson.verdict}, new_ja4=${dJson.new_ja4_count}, svg=${dSvg.length}B)`);
+const dErr = JSON.parse(await runDiffCall("{bad", hDiff, "json"));
+assert.ok(typeof dErr.error === "string" && dErr.error.length > 0);
+console.log(`PASS [6/6]: bpcap_diff rejects malformed JSON safely (${dErr.error})`);
 console.log("ALL WASM32 NODE RUNTIME TESTS PASSED");

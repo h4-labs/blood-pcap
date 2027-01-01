@@ -17,6 +17,7 @@ fn usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  blood-pcap http <FILE.pcap|pcapng> [--format http|json]")
     std.sys.Stdio.eprintln("  blood-pcap detect <FILE.pcap|pcapng> [--tag TAG] [--min-severity LVL] [--format summary|json|sarif|timeline|html|junit]")
     std.sys.Stdio.eprintln("  blood-pcap timeline <FILE.pcap|pcapng>")
+    std.sys.Stdio.eprintln("  blood-pcap diff <BASE.json> <HEAD.json> [--format summary|json|md|svg] [--fail-on-regression]")
     std.sys.Stdio.eprintln("  blood-pcap verify-models")
     std.sys.Stdio.eprintln("  blood-pcap rules [--format json]")
     std.sys.Stdio.eprintln("  blood-pcap tags [--format json]")
@@ -96,6 +97,65 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
                 return 1u8
             }
         }
+    }
+
+    if cmd == "diff" {
+        let base_path = ""
+        let head_path = ""
+        let dfmt = "summary"
+        let fail_reg = false
+        let di: u64 = 1u64
+        loop {
+            if di >= args.len() { break }
+            let a = args[di].clone()
+            if (a == "--format" || a == "-f") && di + 1u64 < args.len() {
+                dfmt = args[di + 1u64].clone()
+                di += 2u64
+            } else if a == "--fail-on-regression" {
+                fail_reg = true
+                di += 1u64
+            } else if base_path.len() == 0u64 && !a.starts_with("-") {
+                base_path = a.clone()
+                di += 1u64
+            } else if head_path.len() == 0u64 && !a.starts_with("-") {
+                head_path = a.clone()
+                di += 1u64
+            } else {
+                std.sys.Stdio.eprintln("blood-pcap: unexpected option '$a'")
+                return 2u8
+            }
+        }
+        if base_path.len() == 0u64 || head_path.len() == 0u64 {
+            std.sys.Stdio.eprintln("blood-pcap: diff requires <BASE.json> <HEAD.json>")
+            return 2u8
+        }
+        let br = try { std.sys.Fs.read(base_path)? } catch { std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("blood-pcap: failed to read '$base_path'")
+            return 1u8
+        } }
+        let hr = try { std.sys.Fs.read(head_path)? } catch { std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("blood-pcap: failed to read '$head_path'")
+            return 1u8
+        } }
+        let rep = match diff_pcap_report_obj(br.view_of(), hr.view_of()) {
+            .Ok(d) => d
+            .Err(e) => {
+                std.sys.Stdio.eprintln("blood-pcap: $e")
+                return 2u8
+            }
+        }
+        let out_s = match render_pcap_diff(rep, dfmt) {
+            .Ok(s) => s
+            .Err(e) => {
+                std.sys.Stdio.eprintln("blood-pcap: $e")
+                return 2u8
+            }
+        }
+        let _ = try { write_stdout_str(out_s)? } catch { std.sys.IoError { .. } => return 1u8 }
+        if out_s.len() > 0u64 && !out_s.ends_with("\n") {
+            let _ = try { write_stdout_str("\n")? } catch { std.sys.IoError { .. } => return 1u8 }
+        }
+        return if fail_reg && rep.regression_score > 0u64 { 3u8 } else { 0u8 }
     }
 
     if cmd != "info" && cmd != "flows" && cmd != "dns" && cmd != "tls" && cmd != "http" && cmd != "detect" && cmd != "timeline" {

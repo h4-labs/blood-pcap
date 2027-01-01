@@ -851,3 +851,18 @@ test "v0.12.0 flows-svg ranks alerted flows, renders bars, and escapes XSS" {
     assert html.contains("aria-label=\"flow traffic and alert risk\"")
     assert !html.contains("<script")
 }
+
+test "v0.13.0 pcap diff detects alerts, JA4/JA4S, DNS loops, HTTP creds, XSS safety & bad JSON" {
+    let base_j = std.bytes.of_str("{\"schema\":\"blood-pcap-report/v1\",\"source\":\"old<1>.pcap\",\"alerts\":[{\"rule_id\":\"PCAP-SEC-004\",\"severity\":\"high\",\"src_ip\":\"10.0.0.1\",\"dst_ip\":\"198.51.100.7\",\"message\":\"old beacon\"}],\"tls\":[{\"is_server\":false,\"ja4\":\"t13d1516h2_abc_def\",\"sni\":\"safe.example\",\"weak\":false}],\"dns\":[],\"http\":[]}")
+    let head_j = std.bytes.of_str("{\"schema\":\"blood-pcap-report/v1\",\"source\":\"new<2>.pcap\",\"alerts\":[],\"tls\":[{\"is_server\":false,\"ja4\":\"t13d1516h2_abc_def\",\"sni\":\"safe.example\",\"weak\":false},{\"is_server\":true,\"ja4s\":\"t120200_bad\",\"sni\":\"c2<script>\",\"weak\":true,\"weak_reason\":\"RC4\"}],\"dns\":[{\"qname\":\"loop.example\",\"loop_blocked\":true,\"max_label_len\":10}],\"http\":[{\"credential_hint\":true,\"host\":\"login.local\",\"method_or_status\":\"POST\",\"credential_kind\":\"basic\"}]}")
+    let dj = match diff_pcap_report_bytes(base_j.view_of(), head_j.view_of(), "json") { .Ok(s) => s, .Err(_) => { assert false; return } }
+    assert dj.contains("\"schema\":\"blood-pcap-diff/v1\"")
+    assert dj.contains("\"verdict\":\"mixed\"")
+    assert dj.contains("\"introduced_count\":3") && dj.contains("\"fixed_count\":1") && dj.contains("\"persisted_count\":1") && dj.contains("\"new_ja4_count\":1")
+    let svg = match diff_pcap_report_bytes(base_j.view_of(), head_j.view_of(), "svg") { .Ok(s) => s, .Err(_) => { assert false; return } }
+    assert svg.contains("data-verdict=\"mixed\"") && svg.contains("c2&lt;script&gt;") && svg.contains("old&lt;1&gt;.pcap") && !svg.contains("<script")
+    let rem = match diff_pcap_report_bytes(head_j.view_of(), std.bytes.of_str("{\"schema\":\"blood-pcap-report/v1\",\"source\":\"clean.pcap\",\"alerts\":[],\"tls\":[],\"dns\":[],\"http\":[]}").view_of(), "json") { .Ok(s) => s, .Err(_) => { assert false; return } }
+    assert rem.contains("\"verdict\":\"remediated\"") && rem.contains("\"regression_score\":0")
+    let bad = diff_pcap_report_bytes(std.bytes.of_str("{bad").view_of(), head_j.view_of(), "json")
+    assert match bad { .Err(_) => true, .Ok(_) => false }
+}

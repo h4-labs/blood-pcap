@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:;">
-<title>blood-pcap v0.13.0 — Offline Zero-Import PCAP/PCAPNG Workbench</title>
+<title>blood-pcap v0.14.0 — Offline Zero-Import PCAP/PCAPNG Workbench</title>
 <style>
   :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --fg:#e6edf3; --dim:#8b949e; --ok:#3fb950; --warn:#d29922; --blue:#58a6ff; }
   * { box-sizing:border-box; }
@@ -41,7 +41,7 @@
 </head>
 <body>
 <header>
-  <div class="brand">blood-pcap <span class="badge">v0.13.0</span> <span class="badge ok" id="wasmBadge">loading wasm...</span></div>
+  <div class="brand">blood-pcap <span class="badge">v0.14.0</span> <span class="badge ok" id="wasmBadge">loading wasm...</span></div>
   <div><span class="badge">0 WASM imports</span> <span class="badge">caps: [] core</span> <span class="badge">100% offline</span></div>
 </header>
 <main>
@@ -70,7 +70,11 @@
   <section id="panel-diff" class="hidden">
     <div class="toolbar">
       <button class="btn" id="pcapDiffRun">Compare JSON Snapshots</button>
-      <button class="btn" id="pcapDiffDlSvg">Download Delta SVG</button>
+      <button class="btn hidden" id="pcapDiffDlSvg">Download Delta SVG</button>
+      <button class="btn hidden" id="pcapDiffDlJson">Download Diff JSON</button>
+      <button class="btn hidden" id="pcapDiffDlMd">Download Diff MD</button>
+      <button class="btn hidden" id="pcapDiffDlSarif">Download Diff SARIF</button>
+      <button class="btn hidden" id="pcapDiffDlJunit">Download Diff JUnit</button>
       <span class="status" id="pcapDiffStatus" style="margin:0">Paste two <code>blood-pcap-report/v1</code> JSON snapshots. Runs <code>bpcap_diff</code> in 0-import WASM.</span>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
@@ -258,33 +262,50 @@ Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlo
       if (!trapped) { w.blood_free(bP, bl); w.blood_free(hP, hl); w.blood_free(fP, fl); w.blood_free(outP, outCap); }
     }
   }
-  let lastDiffSvg = "";
+  let lastDiffSvg = "", lastDiffJson = "", lastDiffMd = "", lastDiffSarif = "", lastDiffJunit = "";
+  const dlPcapDiff = (txt, mime, name) => {
+    if (!txt) return;
+    const a = document.createElement("a");
+    const u = URL.createObjectURL(new Blob([txt], { type: mime }));
+    a.href = u; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(u), 1000);
+  };
   $("pcapDiffRun").onclick = () => {
     if (!wasmModule) return;
     try {
-      const svg = callDiffWasm($("pcapDiffBase").value, $("pcapDiffHead").value, "svg");
-      const j = callDiffWasm($("pcapDiffBase").value, $("pcapDiffHead").value, "json");
-      lastDiffSvg = svg;
+      const bTxt = $("pcapDiffBase").value, hTxt = $("pcapDiffHead").value;
+      const j = callDiffWasm(bTxt, hTxt, "json");
+      const dj = JSON.parse(j);
       const wrap = $("pcapDiffSvgWrap");
       wrap.replaceChildren();
-      const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+      if (dj.error) {
+        $("pcapDiffOut").textContent = j;
+        $("pcapDiffStatus").textContent = `Error: ${dj.error}`;
+        ["pcapDiffDlSvg","pcapDiffDlJson","pcapDiffDlMd","pcapDiffDlSarif","pcapDiffDlJunit"].forEach(id => $(id).classList.add("hidden"));
+        return;
+      }
+      lastDiffJson = j;
+      lastDiffSvg = callDiffWasm(bTxt, hTxt, "svg");
+      lastDiffMd = callDiffWasm(bTxt, hTxt, "md");
+      lastDiffSarif = callDiffWasm(bTxt, hTxt, "sarif");
+      lastDiffJunit = callDiffWasm(bTxt, hTxt, "junit");
+      const doc = new DOMParser().parseFromString(lastDiffSvg, "image/svg+xml");
       const root = doc.documentElement;
-      if (!doc.querySelector("parsererror") && root && root.tagName.toLowerCase() === "svg") {
+      if (!doc.querySelector("parsererror, script") && root && root.tagName.toLowerCase() === "svg") {
         wrap.appendChild(document.importNode(root, true));
       } else {
         wrap.textContent = "Diff SVG unavailable.";
       }
       $("pcapDiffOut").textContent = j;
-      $("pcapDiffStatus").textContent = "Diff complete (0 network bytes, 0 WASM imports).";
+      ["pcapDiffDlSvg","pcapDiffDlJson","pcapDiffDlMd","pcapDiffDlSarif","pcapDiffDlJunit"].forEach(id => $(id).classList.remove("hidden"));
+      $("pcapDiffStatus").textContent = `verdict=${dj.verdict} | regression_score=${dj.regression_score}/1000 (0 network bytes, 0 WASM imports).`;
     } catch (e) { $("pcapDiffStatus").textContent = `Error: ${e.message}`; }
   };
-  $("pcapDiffDlSvg").onclick = () => {
-    if (!lastDiffSvg) return;
-    const a = document.createElement("a");
-    const u = URL.createObjectURL(new Blob([lastDiffSvg], { type: "image/svg+xml;charset=utf-8" }));
-    a.href = u; a.download = "blood-pcap-diff.svg"; a.click();
-    setTimeout(() => URL.revokeObjectURL(u), 1000);
-  };
+  $("pcapDiffDlSvg").onclick = () => dlPcapDiff(lastDiffSvg, "image/svg+xml;charset=utf-8", "blood-pcap-diff.svg");
+  $("pcapDiffDlJson").onclick = () => dlPcapDiff(lastDiffJson, "application/json;charset=utf-8", "blood-pcap-diff.json");
+  $("pcapDiffDlMd").onclick = () => dlPcapDiff(lastDiffMd, "text/markdown;charset=utf-8", "blood-pcap-diff.md");
+  $("pcapDiffDlSarif").onclick = () => dlPcapDiff(lastDiffSarif, "application/sarif+json;charset=utf-8", "blood-pcap-diff.sarif");
+  $("pcapDiffDlJunit").onclick = () => dlPcapDiff(lastDiffJunit, "application/xml;charset=utf-8", "blood-pcap-diff.junit.xml");
   const dz = $("dropZone");
   dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("over"); });
   dz.addEventListener("dragleave", () => dz.classList.remove("over"));

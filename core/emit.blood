@@ -598,6 +598,9 @@ pub fn emit_html(r: ScanReport) -> str {
     push_html_svg_bar(mut out, "low", c_low, max_c, 78u64, "#58a6ff")
     push_html_svg_bar(mut out, "info", c_info, max_c, 102u64, "#8b949e")
     out.push_str("</svg></div>")
+    out.push_str("<div class=\"panel\" style=\"overflow-x:auto\"><h2>Top Flows &amp; Alert Risk (SVG)</h2>")
+    emit_flows_svg_into(mut out, r)
+    out.push_str("</div>")
 
     out.push_str("<h2>Alerts (${r.alerts.len()})</h2>")
     if r.alerts.len() == 0u64 {
@@ -715,5 +718,91 @@ pub fn emit_junit(r: ScanReport) -> str {
         }
     }
     out.push_str("  </testsuite>\n</testsuites>\n")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn flow_alert_rank(alerts: [Alert], fl: FlowRecord) -> u8 {
+    let best: u8 = 0u8
+    for a in alerts {
+        let ip_match = (a.src_ip == fl.src_ip && a.dst_ip == fl.dst_ip)
+            || (a.src_ip == fl.dst_ip && a.dst_ip == fl.src_ip)
+        if ip_match {
+            let rk = severity_rank(a.severity)
+            if rk > best { best = rk }
+        }
+    }
+    best
+}
+
+fn flow_rank_after(bytes_a: u64, rk_a: u8, bytes_b: u64, rk_b: u8) -> bool {
+    if rk_a != rk_b { return rk_a > rk_b }
+    bytes_a > bytes_b
+}
+
+pub fn emit_flows_svg_into(mut out: std.bytes.Bytes, r: ScanReport) {
+    let n = r.flows.len()
+    let max_rows: u64 = 16u64
+    let order: Vec<u64> = []
+    let ranks: Vec<u8> = []
+    let max_bytes: u64 = 0u64
+    for i in 0u64..n {
+        let fl = r.flows[i]
+        let rk = flow_alert_rank(r.alerts.view_of(), fl)
+        if fl.bytes > max_bytes { max_bytes = fl.bytes }
+        order.push(i)
+        ranks.push(rk)
+        let k = order.len() - 1u64
+        loop {
+            if k == 0u64 { break }
+            let ia = order[k]
+            let ib = order[k - 1u64]
+            if flow_rank_after(r.flows[ia].bytes, ranks[k], r.flows[ib].bytes, ranks[k - 1u64]) {
+                order[k] = ib
+                order[k - 1u64] = ia
+                let tmp_r = ranks[k - 1u64]
+                ranks[k - 1u64] = ranks[k]
+                ranks[k] = tmp_r
+                k -= 1u64
+                continue
+            }
+            break
+        }
+    }
+    let shown = if n > max_rows { max_rows } else { n }
+    let eff_rows = if shown == 0u64 { 1u64 } else { shown }
+    let row_h: u64 = 26u64
+    let svg_w: u64 = 820u64
+    let svg_h: u64 = 48u64 + eff_rows * row_h + 26u64
+
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"flow traffic and alert risk\" viewBox=\"0 0 ${svg_w} ${svg_h}\" width=\"${svg_w}\" height=\"${svg_h}\" style=\"background:#0d1117;border:1px solid #30363d;border-radius:8px\">")
+    out.push_str("<text x=\"16\" y=\"24\" fill=\"#e6edf3\" font-family=\"ui-monospace,monospace\" font-size=\"12\" font-weight=\"700\">Flows: ${html_escape(r.source_name)} | top ${shown}/${n} | alerts=${r.alerts.len()}</text>")
+    if shown == 0u64 {
+        out.push_str("<text x=\"16\" y=\"62\" fill=\"#8b949e\" font-family=\"ui-monospace,monospace\" font-size=\"11\">No network flows decoded.</text></svg>")
+        return
+    }
+    for pos in 0u64..shown {
+        let fl = r.flows[order[pos]]
+        let rk = ranks[pos]
+        let y = 42u64 + pos * row_h
+        let lbl = "${fl.proto} ${fl.src_ip}:${fl.src_port} -> ${fl.dst_ip}:${fl.dst_port}"
+        let bar_w: u64 = if max_bytes > 0u64 && fl.bytes > 0u64 {
+            let scaled = (fl.bytes * 310u64) / max_bytes
+            if scaled < 6u64 { 6u64 } else { scaled }
+        } else { 6u64 }
+        let col = if rk >= 4u8 { "#ff7b72" } else if rk == 3u8 { "#f0883e" } else if rk == 2u8 { "#d29922" } else { "#58a6ff" }
+        let app = if fl.app_proto.len() > 0u64 { fl.app_proto } else { fl.proto }
+        out.push_str("<g data-alert-rank=\"${rk}\"><title>${html_escape(lbl)} | ${fl.packets} pkts, ${fl.bytes} B, app=${html_escape(app)}</title>")
+        out.push_str("<text x=\"16\" y=\"${y + 13u64}\" fill=\"#c9d1d9\" font-family=\"ui-monospace,monospace\" font-size=\"10.5\">${html_escape(lbl)}</text>")
+        out.push_str("<rect x=\"390\" y=\"${y}\" width=\"310\" height=\"16\" rx=\"3\" fill=\"#21262d\"/>")
+        out.push_str("<rect x=\"390\" y=\"${y}\" width=\"${bar_w}\" height=\"16\" rx=\"3\" fill=\"$col\"/>")
+        out.push_str("<text x=\"710\" y=\"${y + 13u64}\" fill=\"#8b949e\" font-family=\"ui-monospace,monospace\" font-size=\"10\">${fl.bytes} B (${html_escape(app)})</text></g>")
+    }
+    let ly = svg_h - 10u64
+    out.push_str("<text x=\"16\" y=\"$ly\" fill=\"#8b949e\" font-family=\"ui-monospace,monospace\" font-size=\"10\">Legend: <tspan fill=\"#ff7b72\">critical</tspan> · <tspan fill=\"#f0883e\">high</tspan> · <tspan fill=\"#d29922\">medium</tspan> · <tspan fill=\"#58a6ff\">baseline/low</tspan></text></svg>")
+}
+
+pub fn emit_flows_svg(r: ScanReport) -> str {
+    let out = std.bytes.Bytes.with_capacity(2048u64)
+    emit_flows_svg_into(mut out, r)
     std.text.from_utf8_lossy(out.view_of())
 }

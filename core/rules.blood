@@ -272,6 +272,60 @@ pub fn builtin_rule_docs() -> Vec<RuleDoc> {
             description: "Detects unencrypted HTTP requests targeting Kubernetes API paths (`/api/v1/`, `/apis/`) on TCP/8080 or TCP/6443."
             remediation: "Disable the insecure Kubernetes API port (`--insecure-port=0`) and enforce TLS with RBAC and client certs/OIDC."
         }
+        RuleDoc {
+            rule_id: "PCAP-SEC-031"
+            title: "DNS-over-HTTPS (DoH) Endpoint Traffic"
+            severity: .Medium
+            category: "c2"
+            mitre_tags: ["attack.command-and-control", "attack.t1071.004"]
+            description: "TLS SNI matches a public DoH resolver or cleartext HTTP targets /dns-query."
+            remediation: "Route DNS through monitored corporate resolvers and enforce egress policy for DoH."
+        }
+        RuleDoc {
+            rule_id: "PCAP-SEC-032"
+            title: "TLS ClientHello With Raw-IP or Missing SNI on Non-Standard Port"
+            severity: .High
+            category: "c2"
+            mitre_tags: ["attack.command-and-control", "attack.t1573.002"]
+            description: "Outbound TLS handshake on a non-standard port uses a raw IPv4 SNI or omits SNI."
+            remediation: "Inspect destination ownership and JA4/JA4S fingerprints against allowed services."
+        }
+        RuleDoc {
+            rule_id: "PCAP-SEC-033"
+            title: "Non-Web TLS ALPN Negotiated on Port 443"
+            severity: .High
+            category: "evasion"
+            mitre_tags: ["attack.defense-evasion", "attack.t1071.001"]
+            description: "TLS ClientHello on TCP/443 advertises an ALPN protocol outside standard web/ACME/DoT values."
+            remediation: "Verify whether tunneled or custom protocol traffic over port 443 is authorized."
+        }
+        RuleDoc {
+            rule_id: "PCAP-SEC-034"
+            title: "DNS NXDOMAIN Burst (Possible DGA Activity)"
+            severity: .High
+            category: "dns"
+            mitre_tags: ["attack.discovery", "attack.t1046", "attack.t1568.002"]
+            description: "At least 10 DNS NXDOMAIN (rcode=3) responses observed for the same destination host."
+            remediation: "Investigate querying process for domain-generation or stale/hijacked resolver configs."
+        }
+        RuleDoc {
+            rule_id: "PCAP-SEC-035"
+            title: "DNS Zone Transfer Attempt (AXFR / IXFR)"
+            severity: .High
+            category: "dns"
+            mitre_tags: ["attack.collection", "attack.t1119"]
+            description: "DNS query requests AXFR (252) or IXFR (251) zone transfer."
+            remediation: "Restrict zone transfers strictly to authorized secondary DNS servers with TSIG."
+        }
+        RuleDoc {
+            rule_id: "PCAP-SEC-036"
+            title: "High-Entropy or Long-Label DNS TXT Query (Possible Staging)"
+            severity: .Medium
+            category: "dns"
+            mitre_tags: ["attack.exfiltration", "attack.t1048.003"]
+            description: "DNS TXT query (qtype=16) exhibits a label >= 24 chars or Shannon entropy >= 3.5."
+            remediation: "Inspect TXT query/response cadence for DNS tunneling or staged payload delivery."
+        }
     ]
 }
 
@@ -299,6 +353,29 @@ fn is_suspicious_ua(ua_low: str) -> bool {
     ua_low.contains("curl/") || ua_low.contains("wget/") || ua_low.contains("powershell")
         || ua_low.contains("certutil") || ua_low.contains("bitsadmin") || ua_low.contains("python-requests")
         || ua_low.contains("python-urllib") || ua_low.contains("go-http-client")
+}
+
+
+priv fn is_known_doh_host(sni: str) -> bool {
+    let l = std.text.ascii_lower_str(sni.trim())
+    l == "dns.google" || l == "dns.google.com"
+        || l == "cloudflare-dns.com" || l == "mozilla.cloudflare-dns.com"
+        || l == "one.one.one.one"
+        || l == "dns.quad9.net" || l == "dns9.quad9.net"
+        || l == "dns.nextdns.io" || l == "doh.opendns.com"
+        || l == "dns.adguard.com" || l == "dns.adguard-dns.com"
+}
+
+priv fn is_common_tls_port(port: u16) -> bool {
+    port == 443u16 || port == 465u16 || port == 636u16 || port == 853u16
+        || port == 993u16 || port == 995u16 || port == 3389u16
+        || port == 5061u16 || port == 8443u16
+}
+
+priv fn is_standard_web_alpn(alpn: str) -> bool {
+    let l = std.text.ascii_lower_str(alpn)
+    l.contains("h2") || l.contains("http/1.1") || l.contains("http/1.0")
+        || l.contains("h3") || l.contains("dot") || l.contains("acme-tls/1")
 }
 
 pub fn run_flow_detectors(mut report: ScanReport, sip_key: std.crypto.SipKey) {
@@ -442,6 +519,128 @@ pub fn run_flow_detectors(mut report: ScanReport, sip_key: std.crypto.SipKey) {
                 src_ip: h.src_ip.clone()
                 dst_ip: h.dst_ip.clone()
                 message: "Suspicious HTTP User-Agent '${h.user_agent}' targeting raw IPv4 host"
+                evidence: "${h.method_or_status} ${h.host}${h.target}"
+            })
+        }
+    }
+
+    // PCAP-SEC-034 (NXDOMAIN burst), PCAP-SEC-035 (AXFR/IXFR), PCAP-SEC-036 (high-entropy TXT)
+    let nxdomain_counts: std.SecureMap<str, u64> = std.SecureMap.with_key(sip_key)
+    let nxdomain_first_pkt: std.SecureMap<str, u64> = std.SecureMap.with_key(sip_key)
+    let nxdomain_first_ts: std.SecureMap<str, str> = std.SecureMap.with_key(sip_key)
+    let nxdomain_src: std.SecureMap<str, str> = std.SecureMap.with_key(sip_key)
+    for d in report.dns {
+        if d.is_response && d.rcode == 3u8 {
+            let cur = try { nxdomain_counts.get(d.dst_ip.clone())? } catch { std.NotFound { .. } => 0u64 }
+            if cur == 0u64 {
+                nxdomain_first_pkt.insert(d.dst_ip.clone(), d.packet_index)
+                nxdomain_first_ts.insert(d.dst_ip.clone(), d.timestamp.clone())
+                nxdomain_src.insert(d.dst_ip.clone(), d.src_ip.clone())
+            }
+            nxdomain_counts.insert(d.dst_ip.clone(), cur + 1u64)
+        }
+        if !d.is_response && (d.qtype == 251u16 || d.qtype == 252u16) {
+            let kind = if d.qtype == 252u16 { "AXFR" } else { "IXFR" }
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-035"
+                severity: .High
+                packet_index: d.packet_index
+                file_offset: 0u64
+                timestamp: d.timestamp.clone()
+                src_ip: d.src_ip.clone()
+                dst_ip: d.dst_ip.clone()
+                message: "DNS zone transfer request ($kind) for '${d.qname}'"
+                evidence: "qtype=${d.qtype} qname=${d.qname}"
+            })
+        }
+        if !d.is_response && d.qtype == 16u16 && (d.max_label_len >= 24u64 || d.label_entropy >= 3.5) {
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-036"
+                severity: .Medium
+                packet_index: d.packet_index
+                file_offset: 0u64
+                timestamp: d.timestamp.clone()
+                src_ip: d.src_ip.clone()
+                dst_ip: d.dst_ip.clone()
+                message: "High-entropy or long-label DNS TXT query '${d.qname}'"
+                evidence: "max_label=${d.max_label_len}"
+            })
+        }
+    }
+    let nx_hosts = nxdomain_counts.keys()
+    nx_hosts.sort()
+    for host in nx_hosts {
+        let cnt = try { nxdomain_counts.get(host.clone())? } catch { std.NotFound { .. } => 0u64 }
+        if cnt >= 10u64 {
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-034"
+                severity: .High
+                packet_index: try { nxdomain_first_pkt.get(host.clone())? } catch { std.NotFound { .. } => 0u64 }
+                file_offset: 0u64
+                timestamp: try { nxdomain_first_ts.get(host.clone())? } catch { std.NotFound { .. } => "unknown" }
+                src_ip: try { nxdomain_src.get(host.clone())? } catch { std.NotFound { .. } => "unknown" }
+                dst_ip: host.clone()
+                message: "DNS NXDOMAIN burst ($cnt responses) to $host"
+                evidence: "nxdomain_count=$cnt"
+            })
+        }
+    }
+
+    // PCAP-SEC-031 (DoH SNI), PCAP-SEC-032 (raw-IP/missing SNI non-std port), PCAP-SEC-033 (non-web ALPN on 443)
+    for t in report.tls {
+        if !t.is_server && is_known_doh_host(t.sni) {
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-031"
+                severity: .Medium
+                packet_index: t.packet_index
+                file_offset: 0u64
+                timestamp: t.timestamp.clone()
+                src_ip: t.src_ip.clone()
+                dst_ip: t.dst_ip.clone()
+                message: "DNS-over-HTTPS (DoH) TLS session to '${t.sni}'"
+                evidence: "sni=${t.sni} port=${t.dst_port}"
+            })
+        }
+        if !t.is_server && !is_common_tls_port(t.dst_port) && (t.sni.len() == 0u64 || is_raw_ipv4_literal(t.sni)) {
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-032"
+                severity: .High
+                packet_index: t.packet_index
+                file_offset: 0u64
+                timestamp: t.timestamp.clone()
+                src_ip: t.src_ip.clone()
+                dst_ip: t.dst_ip.clone()
+                message: "TLS ClientHello with raw-IP or missing SNI on port ${t.dst_port}"
+                evidence: "dst=${t.dst_ip}:${t.dst_port} sni=${t.sni}"
+            })
+        }
+        if !t.is_server && t.dst_port == 443u16 && t.alpn.len() > 0u64 && !is_standard_web_alpn(t.alpn) {
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-033"
+                severity: .High
+                packet_index: t.packet_index
+                file_offset: 0u64
+                timestamp: t.timestamp.clone()
+                src_ip: t.src_ip.clone()
+                dst_ip: t.dst_ip.clone()
+                message: "Non-web TLS ALPN '${t.alpn}' negotiated on TCP/443"
+                evidence: "alpn=${t.alpn} sni=${t.sni}"
+            })
+        }
+    }
+
+    // PCAP-SEC-031 (cleartext HTTP /dns-query endpoint)
+    for h in report.http {
+        if !h.is_response && std.text.ascii_lower_str(h.target).contains("/dns-query") {
+            report.alerts.push(Alert {
+                rule_id: "PCAP-SEC-031"
+                severity: .Medium
+                packet_index: h.packet_index
+                file_offset: 0u64
+                timestamp: h.timestamp.clone()
+                src_ip: h.src_ip.clone()
+                dst_ip: h.dst_ip.clone()
+                message: "HTTP DNS-over-HTTPS (/dns-query) request to '${h.host}'"
                 evidence: "${h.method_or_status} ${h.host}${h.target}"
             })
         }

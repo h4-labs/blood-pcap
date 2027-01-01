@@ -39,8 +39,8 @@ async function runCall(inputBytes, filename, fmt) {
 }
 
 const rulesOut = JSON.parse(await runCall(new Uint8Array(0), "rules", "rules"));
-assert.equal(rulesOut.rules.length, 30);
-console.log("PASS [2/4]: rules JSON (30 PCAP-SEC rules)");
+assert.equal(rulesOut.rules.length, 36);
+console.log("PASS [2/4]: rules JSON (36 PCAP-SEC rules)");
 
 const badOut = JSON.parse(await runCall(new Uint8Array([1, 2, 3, 4]), "bad.pcap", "json"));
 assert.equal(badOut.format, "unknown");
@@ -53,12 +53,16 @@ if (pcapPath && fs.existsSync(pcapPath)) {
   const tlsOut = JSON.parse(await runCall(pcap, pcapPath, "tls"));
   assert.ok(Array.isArray(tlsOut.tls));
   for (const t of tlsOut.tls) assert.ok(typeof t.ja4s === "string");
+  const junitOut = await runCall(pcap, pcapPath, "junit");
+  assert.ok(junitOut.includes("<testsuites name=\"blood-pcap\">") && junitOut.includes("</testsuites>"));
   const htmlOut = await runCall(pcap, pcapPath, "html");
   assert.ok(htmlOut.includes("default-src 'none'; style-src 'unsafe-inline';"));
   assert.ok(htmlOut.includes("<svg"));
   assert.ok(!htmlOut.includes("<script"));
   console.log(`PASS [4/4]: real capture parsed in 0-import wasm32 (pkts=${rep.stats.total_packets}, flows=${rep.stats.flows}, dns=${rep.stats.dns}, tls=${rep.stats.tls}, http=${rep.stats.http}, alerts=${rep.alerts.length}, html=${htmlOut.length}B)`);
 } else {
+  const junitOut = await runCall(new Uint8Array([1, 2, 3, 4]), "bad.pcap", "junit");
+  assert.ok(junitOut.includes("<testsuites name=\"blood-pcap\">"));
   const htmlOut = await runCall(new Uint8Array([1, 2, 3, 4]), "bad.pcap", "html");
   assert.ok(htmlOut.includes("default-src 'none'; style-src 'unsafe-inline';") && !htmlOut.includes("<script"));
   console.log("PASS [4/4]: html dossier verified on fallback input (no file arg)");

@@ -651,3 +651,158 @@ test "v0.10.0 tls serverhello ja4s vector and zero-script html dossier" {
     assert html.contains("&lt;img")
     assert html.contains("t130200_1301_234ea6891581")
 }
+
+test "v0.11.0 junit xml emitter and PCAP-SEC-031..036 detectors" {
+    assert builtin_rule_docs().len() == 36u64
+    let rep = ScanReport {
+        source_name: "net<1&2>.pcap"
+        format: .Pcap
+        link_type: 1u32
+        snaplen: 65535u32
+        stats: empty_stats(128u64)
+        packets: []
+        flows: []
+        dns: [
+            DnsRecord {
+                packet_index: 1u64
+                timestamp: "2027-01-01T00:00:01Z"
+                src_ip: "10.0.0.5"
+                dst_ip: "10.0.0.1"
+                is_response: false
+                tx_id: 1u16
+                rcode: 0u8
+                qname: "corp.local"
+                qtype: 252u16
+                answers: []
+                label_entropy: 1.5
+                max_label_len: 4u64
+                loop_blocked: false
+            }
+            DnsRecord {
+                packet_index: 2u64
+                timestamp: "2027-01-01T00:00:02Z"
+                src_ip: "10.0.0.5"
+                dst_ip: "8.8.8.8"
+                is_response: false
+                tx_id: 2u16
+                rcode: 0u8
+                qname: "a9f8e7d6c5b4a3f2e1d0c9b8a7.exfil.test"
+                qtype: 16u16
+                answers: []
+                label_entropy: 3.7
+                max_label_len: 26u64
+                loop_blocked: false
+            }
+        ]
+        tls: [
+            TlsHello {
+                packet_index: 3u64
+                timestamp: "2027-01-01T00:00:03Z"
+                src_ip: "10.0.0.5"
+                dst_ip: "8.8.8.8"
+                dst_port: 443u16
+                is_server: false
+                legacy_version: 771u16
+                effective_version: 772u16
+                sni: "dns.google"
+                alpn: "h2"
+                cipher_count: 1u64
+                ext_count: 1u64
+                ja4: "t13d0101h2_000000000000_000000000000"
+                ja4s: ""
+                has_weak_cipher: false
+                weak_reason: ""
+            }
+            TlsHello {
+                packet_index: 4u64
+                timestamp: "2027-01-01T00:00:04Z"
+                src_ip: "10.0.0.5"
+                dst_ip: "203.0.113.9"
+                dst_port: 443u16
+                is_server: false
+                legacy_version: 771u16
+                effective_version: 772u16
+                sni: "c2.test"
+                alpn: "customproto"
+                cipher_count: 1u64
+                ext_count: 1u64
+                ja4: "t13d010100_000000000000_000000000000"
+                ja4s: ""
+                has_weak_cipher: false
+                weak_reason: ""
+            }
+            TlsHello {
+                packet_index: 5u64
+                timestamp: "2027-01-01T00:00:05Z"
+                src_ip: "10.0.0.5"
+                dst_ip: "203.0.113.10"
+                dst_port: 9443u16
+                is_server: false
+                legacy_version: 771u16
+                effective_version: 772u16
+                sni: ""
+                alpn: "h2"
+                cipher_count: 1u64
+                ext_count: 1u64
+                ja4: "t13i0101h2_000000000000_000000000000"
+                ja4s: ""
+                has_weak_cipher: false
+                weak_reason: ""
+            }
+        ]
+        http: []
+        names: []
+        alerts: []
+        warnings: []
+    }
+    for idx in 0u64..10u64 {
+        rep.dns.push(DnsRecord {
+            packet_index: 10u64 + idx
+            timestamp: "2027-01-01T00:00:10Z"
+            src_ip: "8.8.8.8"
+            dst_ip: "10.0.0.9"
+            is_response: true
+            tx_id: (100u64 + idx).to_u16()
+            rcode: 3u8
+            qname: "dga${idx}.invalid"
+            qtype: 1u16
+            answers: []
+            label_entropy: 2.0
+            max_label_len: 4u64
+            loop_blocked: false
+        })
+    }
+    let key = derive_sip_key([1u8, 2u8, 3u8, 4u8])
+    run_flow_detectors(mut rep, key)
+    let saw31 = false
+    let saw32 = false
+    let saw33 = false
+    let saw34 = false
+    let saw35 = false
+    let saw36 = false
+    for a in rep.alerts {
+        if a.rule_id == "PCAP-SEC-031" { saw31 = true }
+        if a.rule_id == "PCAP-SEC-032" { saw32 = true }
+        if a.rule_id == "PCAP-SEC-033" { saw33 = true }
+        if a.rule_id == "PCAP-SEC-034" { saw34 = true }
+        if a.rule_id == "PCAP-SEC-035" { saw35 = true }
+        if a.rule_id == "PCAP-SEC-036" { saw36 = true }
+    }
+    assert saw31 && saw32 && saw33 && saw34 && saw35 && saw36
+
+    let jx = match render_report(rep, "junit") {
+        .Ok(s) => s
+        .Err(_) => ""
+    }
+    assert jx.contains("<testsuites name=\"blood-pcap\">")
+    assert jx.contains("net&lt;1&amp;2&gt;.pcap")
+    assert jx.contains("PCAP-SEC-031") && jx.contains("PCAP-SEC-035")
+
+    let clean = rep.clone()
+    clean.alerts = []
+    let jc = match render_report(clean, "junit") {
+        .Ok(s) => s
+        .Err(_) => ""
+    }
+    assert jc.contains("tests=\"1\" failures=\"0\"") && jc.contains("PCAP-CLEAN")
+}

@@ -1,6 +1,6 @@
 # blood-pcap
 
-Zero-authority PCAP / PCAPNG packet parser, flow aggregator, DNS tunneling & compression-loop guard, TLS **JA4 / JA4S** fingerprinter, credential-redacting HTTP inspector, MITRE ATT&CK tag filter, standalone zero-script SVG HTML dossier, and network threat detector written in pure **Blood `0.0.28`** (`4,896` LOC, `deps: []`, `caps: []` core).
+Zero-authority PCAP / PCAPNG packet parser, flow aggregator, DNS tunneling & compression-loop guard, TLS **JA4 / JA4S** fingerprinter, credential-redacting HTTP inspector, MITRE ATT&CK tag filter, standalone zero-script SVG HTML dossier, and network threat detector written in pure **Blood `0.0.29`** (`4,896` LOC, `deps: []`, `caps: []` core).
 
 ## Why this architecture is unique
 
@@ -21,7 +21,7 @@ Zero-authority PCAP / PCAPNG packet parser, flow aggregator, DNS tunneling & com
   - **Protocol & coercion detectors (`PCAP-SEC-011..030`):** SMBv1 downgrade (`PCAP-SEC-011`), cleartext FTP `PASS` (redacted) & SSH-1.x (`PCAP-SEC-012`), LLMNR/NBT-NS poisoning/coercion responses (`PCAP-SEC-013`), cleartext HTTP/2 `h2c` preface (`PCAP-SEC-014`), cleartext Redis/SMTP `AUTH` (redacted; `PCAP-SEC-015`), Kerberos v5 AS-REQ/TGS-REQ RC4-HMAC `etype 23` (`PCAP-SEC-016`), cleartext LDAP Simple Bind (password redacted; `PCAP-SEC-017`), legacy RDP X.224 without TLS/NLA (`PCAP-SEC-018`), SNMPv1/v2c cleartext community strings (redacted; `PCAP-SEC-019`), cleartext POP3/IMAP credentials (redacted; `PCAP-SEC-020`), cleartext Telnet TCP/23 (`PCAP-SEC-021`), unauthenticated Modbus/TCP write commands (`PCAP-SEC-022`), cleartext MQTT CONNECT credentials (redacted; `PCAP-SEC-023`), unencrypted Docker Remote API TCP/2375 (`PCAP-SEC-024`), unauthenticated Memcached commands TCP/11211 (`PCAP-SEC-025`), unencrypted MongoDB wire protocol TCP/27017 (`PCAP-SEC-026`), NTP Mode 6/7 control/monlist queries UDP/123 (`PCAP-SEC-027`), unencrypted WinRM HTTP TCP/5985 (`PCAP-SEC-028`), unauthenticated Elasticsearch HTTP API TCP/9200 (`PCAP-SEC-029`), and cleartext Kubernetes API Server HTTP requests (`PCAP-SEC-030`).
   - **Keyed flow analytics:** `std.SecureMap` (SipHash-1-3) for flow aggregation, periodic beaconing jitter CV (`PCAP-SEC-004`), TCP SYN scan/sweep (`PCAP-SEC-005`), ARP IP-to-MAC spoofing conflicts (`PCAP-SEC-009`), and oversized ICMP payloads (`PCAP-SEC-010`).
 
-> **Note:** Blood `0.0.28` is pre-alpha and `blood-pcap` is pre-1.0 (`v0.x`). Pure-Blood SHA-256 (`core/sha256.blood`) is used solely for non-secret JA4 fingerprinting and deterministic SipHash key seeding — not for secret cryptography.
+> **Note:** Blood `0.0.29` is pre-alpha and `blood-pcap` is pre-1.0 (`v0.x`). Pure-Blood SHA-256 (`core/sha256.blood`) is used solely for non-secret JA4 fingerprinting and deterministic SipHash key seeding — not for secret cryptography.
 
 ## Verified metrics (`v0.10.0`)
 
@@ -38,7 +38,7 @@ Zero-authority PCAP / PCAPNG packet parser, flow aggregator, DNS tunneling & com
 ## Quickstart
 
 ```bash
-# Build native release CLI (Blood 0.0.28)
+# Build native release CLI (Blood 0.0.29)
 (cd cli && blood build --release && mv main ../blood-pcap)
 
 # Inspect, detect threats, extract JA4/JA4S / DNS / redacted HTTP, or export SARIF/CSV/timeline/HTML

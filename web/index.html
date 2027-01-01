@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:;">
-<title>blood-pcap v0.14.0 — Offline Zero-Import PCAP/PCAPNG Workbench</title>
+<title>blood-pcap v0.15.0 — Offline Zero-Import PCAP/PCAPNG Workbench</title>
 <style>
   :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --fg:#e6edf3; --dim:#8b949e; --ok:#3fb950; --warn:#d29922; --blue:#58a6ff; }
   * { box-sizing:border-box; }
@@ -41,7 +41,7 @@
 </head>
 <body>
 <header>
-  <div class="brand">blood-pcap <span class="badge">v0.14.0</span> <span class="badge ok" id="wasmBadge">loading wasm...</span></div>
+  <div class="brand">blood-pcap <span class="badge">v0.15.0</span> <span class="badge ok" id="wasmBadge">loading wasm...</span></div>
   <div><span class="badge">0 WASM imports</span> <span class="badge">caps: [] core</span> <span class="badge">100% offline</span></div>
 </header>
 <main>
@@ -75,6 +75,7 @@
       <button class="btn hidden" id="pcapDiffDlMd">Download Diff MD</button>
       <button class="btn hidden" id="pcapDiffDlSarif">Download Diff SARIF</button>
       <button class="btn hidden" id="pcapDiffDlJunit">Download Diff JUnit</button>
+      <button class="btn hidden" id="pcapDiffDlIntoto">Download Diff in-toto</button>
       <span class="status" id="pcapDiffStatus" style="margin:0">Paste two <code>blood-pcap-report/v1</code> JSON snapshots. Runs <code>bpcap_diff</code> in 0-import WASM.</span>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
@@ -197,7 +198,7 @@ Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlo
       $("alertQ").oninput = ap; $("alertSev").onchange = ap; ap();
     }
 
-    $("panel-export").innerHTML = `<div class="toolbar"><button class="btn" data-fmt="json">JSON</button><button class="btn" data-fmt="jsonl">Flows JSONL</button><button class="btn" data-fmt="flows-svg">Flows SVG</button><button class="btn" data-fmt="csv">CSV (CWE-1236 Safe)</button><button class="btn" data-fmt="sarif">SARIF 2.1.0</button><button class="btn" data-fmt="timeline">Timeline MD</button><button class="btn" data-fmt="html">HTML Dossier</button><button class="btn" data-fmt="junit">JUnit XML</button><button class="btn" id="dlBtn">Download</button></div><pre class="out" id="exportOut">Select an export format above.</pre>`;
+    $("panel-export").innerHTML = `<div class="toolbar"><button class="btn" data-fmt="json">JSON</button><button class="btn" data-fmt="jsonl">Flows JSONL</button><button class="btn" data-fmt="flows-svg">Flows SVG</button><button class="btn" data-fmt="csv">CSV (CWE-1236 Safe)</button><button class="btn" data-fmt="sarif">SARIF 2.1.0</button><button class="btn" data-fmt="timeline">Timeline MD</button><button class="btn" data-fmt="html">HTML Dossier</button><button class="btn" data-fmt="junit">JUnit XML</button><button class="btn" data-fmt="intoto">in-toto v1</button><button class="btn" id="dlBtn">Download</button></div><pre class="out" id="exportOut">Select an export format above.</pre>`;
     let cur = { fmt: "json", text: "" };
     $("panel-export").querySelectorAll("button[data-fmt]").forEach(btn => {
       btn.onclick = () => {
@@ -207,7 +208,7 @@ Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlo
     });
     $("dlBtn").onclick = () => {
       if (!cur.text) cur.text = callWasm(lastBytes, lastName, cur.fmt);
-      const ext = cur.fmt === "timeline" ? "md" : (cur.fmt === "junit" ? "xml" : (cur.fmt.endsWith("-svg") ? "svg" : cur.fmt));
+      const ext = cur.fmt === "timeline" ? "md" : (cur.fmt === "junit" ? "xml" : (cur.fmt === "intoto" ? "intoto.jsonl" : (cur.fmt.endsWith("-svg") ? "svg" : cur.fmt)));
       const mime = cur.fmt === "html" ? "text/html;charset=utf-8" : (cur.fmt.endsWith("-svg") ? "image/svg+xml;charset=utf-8" : "text/plain;charset=utf-8");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([cur.text], { type: mime }));
@@ -262,7 +263,7 @@ Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlo
       if (!trapped) { w.blood_free(bP, bl); w.blood_free(hP, hl); w.blood_free(fP, fl); w.blood_free(outP, outCap); }
     }
   }
-  let lastDiffSvg = "", lastDiffJson = "", lastDiffMd = "", lastDiffSarif = "", lastDiffJunit = "";
+  let lastDiffSvg = "", lastDiffJson = "", lastDiffMd = "", lastDiffSarif = "", lastDiffJunit = "", lastDiffIntoto = "";
   const dlPcapDiff = (txt, mime, name) => {
     if (!txt) return;
     const a = document.createElement("a");
@@ -281,7 +282,7 @@ Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlo
       if (dj.error) {
         $("pcapDiffOut").textContent = j;
         $("pcapDiffStatus").textContent = `Error: ${dj.error}`;
-        ["pcapDiffDlSvg","pcapDiffDlJson","pcapDiffDlMd","pcapDiffDlSarif","pcapDiffDlJunit"].forEach(id => $(id).classList.add("hidden"));
+        ["pcapDiffDlSvg","pcapDiffDlJson","pcapDiffDlMd","pcapDiffDlSarif","pcapDiffDlJunit","pcapDiffDlIntoto"].forEach(id => $(id).classList.add("hidden"));
         return;
       }
       lastDiffJson = j;
@@ -289,6 +290,7 @@ Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlo
       lastDiffMd = callDiffWasm(bTxt, hTxt, "md");
       lastDiffSarif = callDiffWasm(bTxt, hTxt, "sarif");
       lastDiffJunit = callDiffWasm(bTxt, hTxt, "junit");
+      lastDiffIntoto = callDiffWasm(bTxt, hTxt, "intoto");
       const doc = new DOMParser().parseFromString(lastDiffSvg, "image/svg+xml");
       const root = doc.documentElement;
       if (!doc.querySelector("parsererror, script") && root && root.tagName.toLowerCase() === "svg") {
@@ -297,7 +299,7 @@ Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlo
         wrap.textContent = "Diff SVG unavailable.";
       }
       $("pcapDiffOut").textContent = j;
-      ["pcapDiffDlSvg","pcapDiffDlJson","pcapDiffDlMd","pcapDiffDlSarif","pcapDiffDlJunit"].forEach(id => $(id).classList.remove("hidden"));
+      ["pcapDiffDlSvg","pcapDiffDlJson","pcapDiffDlMd","pcapDiffDlSarif","pcapDiffDlJunit","pcapDiffDlIntoto"].forEach(id => $(id).classList.remove("hidden"));
       $("pcapDiffStatus").textContent = `verdict=${dj.verdict} | regression_score=${dj.regression_score}/1000 (0 network bytes, 0 WASM imports).`;
     } catch (e) { $("pcapDiffStatus").textContent = `Error: ${e.message}`; }
   };
@@ -306,6 +308,7 @@ Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlo
   $("pcapDiffDlMd").onclick = () => dlPcapDiff(lastDiffMd, "text/markdown;charset=utf-8", "blood-pcap-diff.md");
   $("pcapDiffDlSarif").onclick = () => dlPcapDiff(lastDiffSarif, "application/sarif+json;charset=utf-8", "blood-pcap-diff.sarif");
   $("pcapDiffDlJunit").onclick = () => dlPcapDiff(lastDiffJunit, "application/xml;charset=utf-8", "blood-pcap-diff.junit.xml");
+  $("pcapDiffDlIntoto").onclick = () => dlPcapDiff(lastDiffIntoto, "application/json;charset=utf-8", "blood-pcap-diff.intoto.jsonl");
   const dz = $("dropZone");
   dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("over"); });
   dz.addEventListener("dragleave", () => dz.classList.remove("over"));

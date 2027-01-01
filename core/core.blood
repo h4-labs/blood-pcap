@@ -8,6 +8,7 @@ pub fn render_report(report: ScanReport, fmt: str) -> Result<str, str> {
         "json" => .Ok(emit_report_json(report))
         "jsonl" => .Ok(emit_flows_jsonl(report))
         "flows" => .Ok(emit_flows_jsonl(report))
+        "flows-svg" => .Ok(emit_flows_svg(report))
         "csv" => .Ok(emit_csv(report))
         "sarif" => .Ok(emit_sarif(report))
         "dns" => .Ok(emit_dns_json(report))
@@ -17,7 +18,7 @@ pub fn render_report(report: ScanReport, fmt: str) -> Result<str, str> {
         "md" => .Ok(emit_timeline_md(report))
         "html" => .Ok(emit_html(report))
         "junit" => .Ok(emit_junit(report))
-        _ => .Err("unsupported format '$fmt' (expected summary|json|jsonl|csv|sarif|dns|tls|http|timeline|html|junit)")
+        _ => .Err("unsupported format '$fmt' (expected summary|json|jsonl|flows-svg|csv|sarif|dns|tls|http|timeline|html|junit)")
     }
 }
 

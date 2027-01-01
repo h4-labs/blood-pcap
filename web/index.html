@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:;">
-<title>blood-pcap v0.11.0 — Offline Zero-Import PCAP/PCAPNG Workbench</title>
+<title>blood-pcap v0.12.0 — Offline Zero-Import PCAP/PCAPNG Workbench</title>
 <style>
   :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --fg:#e6edf3; --dim:#8b949e; --ok:#3fb950; --warn:#d29922; --blue:#58a6ff; }
   * { box-sizing:border-box; }
@@ -41,7 +41,7 @@
 </head>
 <body>
 <header>
-  <div class="brand">blood-pcap <span class="badge">v0.11.0</span> <span class="badge ok" id="wasmBadge">loading wasm...</span></div>
+  <div class="brand">blood-pcap <span class="badge">v0.12.0</span> <span class="badge ok" id="wasmBadge">loading wasm...</span></div>
   <div><span class="badge">0 WASM imports</span> <span class="badge">caps: [] core</span> <span class="badge">100% offline</span></div>
 </header>
 <main>
@@ -67,7 +67,7 @@
   <section id="panel-http" class="hidden"></section>
   <section id="panel-alerts" class="hidden"></section>
   <section id="panel-export" class="hidden"></section>
-  <footer>blood-pcap — Pure Blood <code>0.0.29</code> (<code>deps: []</code>, <code>caps: []</code> core; 0-import <code>wasm32</code>). Strict CSP, zero external requests.</footer>
+  <footer>blood-pcap — Pure Blood <code>0.0.30</code> (<code>deps: []</code>, <code>caps: []</code> core; 0-import <code>wasm32</code>). Strict CSP, zero external requests.</footer>
 </main>
 <script>
 (() => {
@@ -130,7 +130,39 @@
 IPv4=${st.ipv4}  IPv6=${st.ipv6}  TCP=${st.tcp}  UDP=${st.udp}  ICMP=${st.icmp}  ARP=${st.arp}  VLAN=${st.vlan}  QUIC=${st.quic || 0}  NRB=${st.nrb || 0}
 Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlocked=${st.dns_loops_blocked}  IPv6ExtBlocked=${st.ipv6_ext_blocks}${(rep.names && rep.names.length) ? "\n\nPCAPNG Name Resolution:\n" + rep.names.slice(0,50).map(n=>`  ${esc(n.ip)} -> ${esc(n.name)}`).join("\n") : ""}</pre>`;
 
-    $("panel-flows").innerHTML = rep.flows.length ? `<table><thead><tr><th>Proto</th><th>Src</th><th>Dst</th><th>Pkts</th><th>Bytes</th><th>App</th><th>First</th></tr></thead><tbody>${rep.flows.slice(0,400).map(f=>`<tr><td>${esc(f.proto)}</td><td>${esc(f.src_ip)}:${f.src_port}</td><td>${esc(f.dst_ip)}:${f.dst_port}</td><td>${f.packets}</td><td>${f.bytes}</td><td>${esc(f.app)}</td><td>${esc(f.first_time)}</td></tr>`).join("")}</tbody></table>` : `<div class="status">No flows parsed.</div>`;
+    const mountSafeSvg = (target, svgText, fallbackText) => {
+      target.replaceChildren();
+      try {
+        const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
+        const root = doc.documentElement;
+        if (doc.querySelector("parsererror") || !root || root.tagName.toLowerCase() !== "svg") {
+          target.textContent = fallbackText || "SVG render unavailable.";
+          return;
+        }
+        target.appendChild(document.importNode(root, true));
+      } catch (e) {
+        target.textContent = `SVG parse error: ${e.message}`;
+      }
+    };
+    const flowsPanel = $("panel-flows");
+    if (rep.flows.length) {
+      flowsPanel.innerHTML = `<div class="toolbar"><button class="btn" id="flowsDlSvg">Download Flows SVG</button></div><div id="flowsSvgWrap" style="overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:12px"></div><table><thead><tr><th>Proto</th><th>Src</th><th>Dst</th><th>Pkts</th><th>Bytes</th><th>App</th><th>First</th></tr></thead><tbody>${rep.flows.slice(0,400).map(f=>`<tr><td>${esc(f.proto)}</td><td>${esc(f.src_ip)}:${f.src_port}</td><td>${esc(f.dst_ip)}:${f.dst_port}</td><td>${f.packets}</td><td>${f.bytes}</td><td>${esc(f.app)}</td><td>${esc(f.first_time)}</td></tr>`).join("")}</tbody></table>`;
+      let flowsSvgCache = "";
+      try {
+        flowsSvgCache = callWasm(lastBytes, lastName, "flows-svg");
+        mountSafeSvg($("flowsSvgWrap"), flowsSvgCache, "No flow SVG emitted.");
+      } catch (e) {
+        $("flowsSvgWrap").textContent = `Flows SVG error: ${e.message}`;
+      }
+      $("flowsDlSvg").onclick = () => {
+        const a = document.createElement("a");
+        const url = URL.createObjectURL(new Blob([flowsSvgCache || callWasm(lastBytes, lastName, "flows-svg")], { type: "image/svg+xml;charset=utf-8" }));
+        a.href = url; a.download = `${lastName}.flows.svg`; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+    } else {
+      flowsPanel.innerHTML = `<div class="status">No flows parsed.</div>`;
+    }
     $("panel-dns").innerHTML = rep.dns.length ? `<table><thead><tr><th>Pkt</th><th>QName</th><th>Type</th><th>MaxLbl</th><th>Entropy</th><th>LoopBlk</th><th>Answers</th></tr></thead><tbody>${rep.dns.slice(0,400).map(d=>`<tr><td>${d.packet}</td><td>${esc(d.qname)}</td><td>${d.qtype}</td><td>${d.max_label_len}</td><td>${Number(d.entropy).toFixed(2)}</td><td>${d.loop_blocked?"BLOCKED":"ok"}</td><td>${esc((d.answers||[]).join(", "))}</td></tr>`).join("")}</tbody></table>` : `<div class="status">No DNS records.</div>`;
     $("panel-tls").innerHTML = rep.tls.length ? `<table><thead><tr><th>Pkt</th><th>Role</th><th>Ver</th><th>SNI</th><th>ALPN</th><th>JA4 / JA4S</th><th>Weak</th></tr></thead><tbody>${rep.tls.slice(0,400).map(t=>`<tr><td>${t.packet}</td><td>${t.is_server?"server":"client"}</td><td>${esc(t.version)}</td><td>${esc(t.sni)}</td><td>${esc(t.alpn)}</td><td><code>${esc(t.is_server?(t.ja4s||""):(t.ja4||""))}</code></td><td>${t.weak?esc(t.weak_reason):"ok"}</td></tr>`).join("")}</tbody></table>` : `<div class="status">No TLS handshakes.</div>`;
     $("panel-http").innerHTML = rep.http.length ? `<table><thead><tr><th>Pkt</th><th>Method/Status</th><th>Host</th><th>Target (redacted)</th><th>User-Agent</th><th>Cred Hint</th></tr></thead><tbody>${rep.http.slice(0,400).map(h=>`<tr><td>${h.packet}</td><td>${esc(h.method_or_status)}</td><td>${esc(h.host)}</td><td>${esc(h.target)}</td><td>${esc(h.user_agent)}</td><td>${h.credential_hint?esc(h.credential_kind):"no"}</td></tr>`).join("")}</tbody></table>` : `<div class="status">No cleartext HTTP.</div>`;
@@ -147,7 +179,7 @@ Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlo
       $("alertQ").oninput = ap; $("alertSev").onchange = ap; ap();
     }
 
-    $("panel-export").innerHTML = `<div class="toolbar"><button class="btn" data-fmt="json">JSON</button><button class="btn" data-fmt="jsonl">Flows JSONL</button><button class="btn" data-fmt="csv">CSV (CWE-1236 Safe)</button><button class="btn" data-fmt="sarif">SARIF 2.1.0</button><button class="btn" data-fmt="timeline">Timeline MD</button><button class="btn" data-fmt="html">HTML Dossier</button><button class="btn" data-fmt="junit">JUnit XML</button><button class="btn" id="dlBtn">Download</button></div><pre class="out" id="exportOut">Select an export format above.</pre>`;
+    $("panel-export").innerHTML = `<div class="toolbar"><button class="btn" data-fmt="json">JSON</button><button class="btn" data-fmt="jsonl">Flows JSONL</button><button class="btn" data-fmt="flows-svg">Flows SVG</button><button class="btn" data-fmt="csv">CSV (CWE-1236 Safe)</button><button class="btn" data-fmt="sarif">SARIF 2.1.0</button><button class="btn" data-fmt="timeline">Timeline MD</button><button class="btn" data-fmt="html">HTML Dossier</button><button class="btn" data-fmt="junit">JUnit XML</button><button class="btn" id="dlBtn">Download</button></div><pre class="out" id="exportOut">Select an export format above.</pre>`;
     let cur = { fmt: "json", text: "" };
     $("panel-export").querySelectorAll("button[data-fmt]").forEach(btn => {
       btn.onclick = () => {
@@ -157,8 +189,8 @@ Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlo
     });
     $("dlBtn").onclick = () => {
       if (!cur.text) cur.text = callWasm(lastBytes, lastName, cur.fmt);
-      const ext = cur.fmt === "timeline" ? "md" : cur.fmt;
-      const mime = cur.fmt === "html" ? "text/html;charset=utf-8" : "text/plain;charset=utf-8";
+      const ext = cur.fmt === "timeline" ? "md" : (cur.fmt === "junit" ? "xml" : (cur.fmt.endsWith("-svg") ? "svg" : cur.fmt));
+      const mime = cur.fmt === "html" ? "text/html;charset=utf-8" : (cur.fmt.endsWith("-svg") ? "image/svg+xml;charset=utf-8" : "text/plain;charset=utf-8");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([cur.text], { type: mime }));
       a.download = `${lastName}.${ext}`;

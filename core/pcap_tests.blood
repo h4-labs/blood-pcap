@@ -564,3 +564,90 @@ test "v0.9.0 WinRM, Elasticsearch, and cleartext K8s API emit PCAP-SEC-028..030"
     }
     assert c28 == 1u64 && c29 == 1u64 && c30 == 1u64
 }
+
+test "v0.10.0 tls serverhello ja4s vector and zero-script html dossier" {
+    // Build TLS 1.3 ServerHello: cipher 0x1301, GREASE 0x0A0A ignored, exts [0x0033, 0x002B]
+    let body = std.bytes.Bytes.new()
+    push_u16_be(mut body, 0x0303u16)
+    for i in 0u64..32u64 { body.push_byte(i.to_u8()) }
+    body.push_byte(0u8)
+    push_u16_be(mut body, 0x1301u16)
+    body.push_byte(0u8)
+
+    let exts = std.bytes.Bytes.new()
+    // GREASE 0x0A0A (excluded)
+    push_u16_be(mut exts, 0x0A0Au16)
+    push_u16_be(mut exts, 0u16)
+    // key_share 0x0033
+    push_u16_be(mut exts, 0x0033u16)
+    push_u16_be(mut exts, 2u16)
+    push_u16_be(mut exts, 0x001Du16)
+    // supported_versions 0x002B -> TLS 1.3 (0x0304)
+    push_u16_be(mut exts, 0x002Bu16)
+    push_u16_be(mut exts, 2u16)
+    push_u16_be(mut exts, 0x0304u16)
+
+    push_u16_be(mut body, exts.len().to_u16())
+    body.push_bytes(exts.view_of())
+
+    let sh = std.bytes.Bytes.new()
+    let hs_len = body.len()
+    sh.push_byte(0x16u8)
+    push_u16_be(mut sh, 0x0303u16)
+    push_u16_be(mut sh, (4u64 + hs_len).to_u16())
+    sh.push_byte(2u8)
+    sh.push_byte(0u8)
+    push_u16_be(mut sh, hs_len.to_u16())
+    sh.push_bytes(body.view_of())
+
+    let p_sh = build_eth_ipv4_tcp([93u8, 184u8, 216u8, 34u8], [10u8, 0u8, 0u8, 5u8], 443u16, 49152u16, 0x18u8, sh.into_vec().view_of())
+    let xss_http = std.bytes.of_str("GET /<img+src=x+onerror=alert(1)> HTTP/1.1\r\nHost: 198.51.100.9\r\nUser-Agent: <img src=x onerror=1>\r\n\r\n")
+    let p_http = build_eth_ipv4_tcp([10u8, 0u8, 0u8, 5u8], [198u8, 51u8, 100u8, 9u8], 51235u16, 80u16, 0x18u8, xss_http.view_of())
+
+    // ServerHello with 0 non-GREASE extensions verifies zero hash branch
+    let bare = std.bytes.Bytes.new()
+    push_u16_be(mut bare, 0x0303u16)
+    for i in 0u64..32u64 { bare.push_byte(0u8) }
+    bare.push_byte(0u8)
+    push_u16_be(mut bare, 0xC02Fu16)
+    bare.push_byte(0u8)
+    let bhs_len = bare.len()
+    let bsh = std.bytes.Bytes.new()
+    bsh.push_byte(0x16u8)
+    push_u16_be(mut bsh, 0x0303u16)
+    push_u16_be(mut bsh, (4u64 + bhs_len).to_u16())
+    bsh.push_byte(2u8)
+    bsh.push_byte(0u8)
+    push_u16_be(mut bsh, bhs_len.to_u16())
+    bsh.push_bytes(bare.view_of())
+    let p_bare = build_eth_ipv4_tcp([93u8, 184u8, 216u8, 35u8], [10u8, 0u8, 0u8, 5u8], 443u16, 49153u16, 0x18u8, bsh.into_vec().view_of())
+
+    let cap = wrap_pcap(1u32, [p_sh, p_http, p_bare], [1700000800u32, 1700000801u32, 1700000802u32])
+    let rep = parse_capture_bytes(cap.view_of(), "<script>alert(1)</script>.pcap", default_options())
+    assert rep.stats.tls_hellos == 2u64
+    assert rep.tls[0].is_server
+    assert rep.tls[0].effective_version == 0x0304u16
+    assert rep.tls[0].ja4 == ""
+    assert rep.tls[0].ja4s == "t130200_1301_234ea6891581"
+    assert rep.tls[1].ja4s == "t120000_c02f_000000000000"
+
+    let tj = emit_tls_json(rep)
+    assert tj.contains("\"ja4s\":\"t130200_1301_234ea6891581\"")
+    let rj = emit_report_json(rep)
+    assert rj.contains("\"ja4s\":\"t130200_1301_234ea6891581\"")
+    let tl = emit_timeline_md(rep)
+    assert tl.contains("t130200_1301_234ea6891581")
+
+    let html = match render_report(rep, "html") {
+        .Ok(s) => s
+        .Err(_) => ""
+    }
+    assert html.len() > 0u64
+    assert html.contains("default-src 'none'; style-src 'unsafe-inline';")
+    assert html.contains("<svg")
+    assert !html.contains("<script")
+    assert !html.contains("<img")
+    assert html.contains("&lt;script&gt;")
+    assert html.contains("&lt;img")
+    assert html.contains("t130200_1301_234ea6891581")
+}

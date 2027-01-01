@@ -1,6 +1,6 @@
 // Pure data model for blood-pcap (deps: [], caps: []).
 
-pub const VERSION: str = "0.9.1"
+pub const VERSION: str = "0.10.0"
 
 @derive(Copy, Eq, Show)
 pub enum Severity {
@@ -130,6 +130,7 @@ pub struct TlsHello {
     pub cipher_count: u64
     pub ext_count: u64
     pub ja4: str
+    pub ja4s: str
     pub has_weak_cipher: bool
     pub weak_reason: str
 }

@@ -50,8 +50,17 @@ if (pcapPath && fs.existsSync(pcapPath)) {
   const pcap = new Uint8Array(fs.readFileSync(pcapPath));
   const rep = JSON.parse(await runCall(pcap, pcapPath, "json"));
   assert.ok(rep.stats.total_packets > 0);
-  console.log(`PASS [4/4]: real capture parsed in 0-import wasm32 (pkts=${rep.stats.total_packets}, flows=${rep.stats.flows}, dns=${rep.stats.dns}, tls=${rep.stats.tls}, http=${rep.stats.http}, alerts=${rep.alerts.length})`);
+  const tlsOut = JSON.parse(await runCall(pcap, pcapPath, "tls"));
+  assert.ok(Array.isArray(tlsOut.tls));
+  for (const t of tlsOut.tls) assert.ok(typeof t.ja4s === "string");
+  const htmlOut = await runCall(pcap, pcapPath, "html");
+  assert.ok(htmlOut.includes("default-src 'none'; style-src 'unsafe-inline';"));
+  assert.ok(htmlOut.includes("<svg"));
+  assert.ok(!htmlOut.includes("<script"));
+  console.log(`PASS [4/4]: real capture parsed in 0-import wasm32 (pkts=${rep.stats.total_packets}, flows=${rep.stats.flows}, dns=${rep.stats.dns}, tls=${rep.stats.tls}, http=${rep.stats.http}, alerts=${rep.alerts.length}, html=${htmlOut.length}B)`);
 } else {
-  console.log("PASS [4/4]: skipped real capture (no file arg)");
+  const htmlOut = await runCall(new Uint8Array([1, 2, 3, 4]), "bad.pcap", "html");
+  assert.ok(htmlOut.includes("default-src 'none'; style-src 'unsafe-inline';") && !htmlOut.includes("<script"));
+  console.log("PASS [4/4]: html dossier verified on fallback input (no file arg)");
 }
 console.log("ALL WASM32 NODE RUNTIME TESTS PASSED");

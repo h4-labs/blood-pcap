@@ -1,4 +1,4 @@
-// Pure-Blood DNS, TLS (JA4), and HTTP/1.x packet payload dissectors (deps: [], caps: []).
+// Pure-Blood DNS, TLS (JA4/JA4S), and HTTP/1.x packet payload dissectors (deps: [], caps: []).
 
 const MAX_DNS_DEPTH: u64 = 16u64
 const MAX_DNS_LABELS: u64 = 128u64
@@ -368,6 +368,7 @@ pub fn parse_tls_handshake(
     let sni = ""
     let alpn = ""
     let exts_for_hash: Vec<u16> = []
+    let server_exts: Vec<u16> = []
     let ext_total: u64 = 0u64
     let sigalgs: Vec<u16> = []
 
@@ -383,9 +384,14 @@ pub fn parse_tls_handshake(
             if elen > exts_end - pos { break }
             if !is_grease_u16(etype) {
                 ext_total += 1u64
-                // JA4 excludes SNI (0x0000) and ALPN (0x0010) from sorted extension list hash
-                if etype != 0x0000u16 && etype != 0x0010u16 {
-                    exts_for_hash.push(etype)
+                if is_server {
+                    // JA4S retains all non-GREASE ServerHello extensions in wire order.
+                    server_exts.push(etype)
+                } else {
+                    // JA4 excludes SNI (0x0000) and ALPN (0x0010) from sorted extension list hash
+                    if etype != 0x0000u16 && etype != 0x0010u16 {
+                        exts_for_hash.push(etype)
+                    }
                 }
             }
             if etype == 0x0000u16 && !is_server && elen >= 5u64 {
@@ -443,6 +449,7 @@ pub fn parse_tls_handshake(
     }
 
     let ja4 = ""
+    let ja4s = ""
     if !is_server {
         sort_u16_vec(mut ciphers)
         sort_u16_vec(mut exts_for_hash)
@@ -453,6 +460,12 @@ pub fn parse_tls_handshake(
         let c_input = if sigalgs.len() > 0u64 { "${ext_csv}_${join_u16_hex_csv(sigalgs.view_of())}" } else { ext_csv }
         let part_c = if c_input.len() == 0u64 { "000000000000" } else { sha256_hex_12(c_input) }
         ja4 = "${part_a}_${part_b}_${part_c}"
+    } else {
+        let chosen = if ciphers.len() > 0u64 { hex_u16_lower(ciphers[0]) } else { "0000" }
+        let part_a = "t${tls_ver_code(eff_ver)}${pad2_cap99(ext_total)}${ja4_alpn_code(alpn)}"
+        let s_csv = join_u16_hex_csv(server_exts.view_of())
+        let part_c = if s_csv.len() == 0u64 { "000000000000" } else { sha256_hex_12(s_csv) }
+        ja4s = "${part_a}_${chosen}_${part_c}"
     }
 
     .Some(TlsHello {
@@ -469,6 +482,7 @@ pub fn parse_tls_handshake(
         cipher_count: ciphers.len()
         ext_count: ext_total
         ja4: ja4
+        ja4s: ja4s
         has_weak_cipher: has_weak
         weak_reason: weak_reason
     })

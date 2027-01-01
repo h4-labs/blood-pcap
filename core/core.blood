@@ -15,7 +15,8 @@ pub fn render_report(report: ScanReport, fmt: str) -> Result<str, str> {
         "http" => .Ok(emit_http_json(report))
         "timeline" => .Ok(emit_timeline_md(report))
         "md" => .Ok(emit_timeline_md(report))
-        _ => .Err("unsupported format '$fmt' (expected summary|json|jsonl|csv|sarif|dns|tls|http|timeline)")
+        "html" => .Ok(emit_html(report))
+        _ => .Err("unsupported format '$fmt' (expected summary|json|jsonl|csv|sarif|dns|tls|http|timeline|html)")
     }
 }
 

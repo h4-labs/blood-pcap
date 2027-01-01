@@ -17,7 +17,7 @@ fn usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  blood-pcap http <FILE.pcap|pcapng> [--format http|json]")
     std.sys.Stdio.eprintln("  blood-pcap detect <FILE.pcap|pcapng> [--tag TAG] [--min-severity LVL] [--format summary|json|sarif|timeline|html|junit]")
     std.sys.Stdio.eprintln("  blood-pcap timeline <FILE.pcap|pcapng>")
-    std.sys.Stdio.eprintln("  blood-pcap diff <BASE.json> <HEAD.json> [--format summary|json|md|svg] [--fail-on-regression]")
+    std.sys.Stdio.eprintln("  blood-pcap diff <BASE.json> <HEAD.json> [--format summary|json|md|svg|sarif|junit] [--fail-on-regression]")
     std.sys.Stdio.eprintln("  blood-pcap verify-models")
     std.sys.Stdio.eprintln("  blood-pcap rules [--format json]")
     std.sys.Stdio.eprintln("  blood-pcap tags [--format json]")

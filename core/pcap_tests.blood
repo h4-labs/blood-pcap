@@ -866,3 +866,17 @@ test "v0.13.0 pcap diff detects alerts, JA4/JA4S, DNS loops, HTTP creds, XSS saf
     let bad = diff_pcap_report_bytes(std.bytes.of_str("{bad").view_of(), head_j.view_of(), "json")
     assert match bad { .Err(_) => true, .Ok(_) => false }
 }
+
+test "v0.14.0 pcap diff emits SARIF 2.1.0 and XML-escaped JUnit XML" {
+    let base_j = std.bytes.of_str("{\"schema\":\"blood-pcap-report/v1\",\"source\":\"old<1>.pcap\",\"alerts\":[{\"rule_id\":\"PCAP-SEC-004\",\"severity\":\"high\",\"src_ip\":\"10.0.0.1\",\"dst_ip\":\"198.51.100.7\",\"message\":\"old\"}],\"tls\":[{\"is_server\":false,\"ja4\":\"t13d1516h2_abc_def\",\"sni\":\"safe.example\",\"weak\":false}],\"dns\":[],\"http\":[]}")
+    let head_j = std.bytes.of_str("{\"schema\":\"blood-pcap-report/v1\",\"source\":\"new<2>.pcap\",\"alerts\":[],\"tls\":[{\"is_server\":false,\"ja4\":\"t13d1516h2_abc_def\",\"sni\":\"safe.example\",\"weak\":false},{\"is_server\":true,\"ja4s\":\"t120200_bad\",\"sni\":\"c2<script>&x\",\"weak\":true,\"weak_reason\":\"RC4\"}],\"dns\":[],\"http\":[]}")
+    let sarif = match diff_pcap_report_bytes(base_j.view_of(), head_j.view_of(), "sarif") { .Ok(s) => s, .Err(_) => { assert false; return } }
+    assert sarif.contains("\"version\":\"2.1.0\"") && sarif.contains("\"PCAP-DIFF-INTRODUCED\"") && sarif.contains("\"PCAP-DIFF-PERSISTED\"")
+    assert sarif.contains("\"baselineState\":\"new\"") && sarif.contains("\"new_ja4_count\":1") && !sarif.contains("PCAP-SEC-004")
+    let ju = match diff_pcap_report_bytes(base_j.view_of(), head_j.view_of(), "junit") { .Ok(s) => s, .Err(_) => { assert false; return } }
+    assert ju.contains("<testsuites name=\"blood-pcap-diff\" tests=\"3\" failures=\"1\"")
+    assert ju.contains("value=\"old&lt;1&gt;.pcap\"") && ju.contains("c2&lt;script&gt;&amp;x") && !ju.contains("<script>")
+    let clean = std.bytes.of_str("{\"schema\":\"blood-pcap-report/v1\",\"source\":\"c.pcap\",\"alerts\":[],\"tls\":[],\"dns\":[],\"http\":[]}")
+    let jclean = match diff_pcap_report_bytes(clean.view_of(), clean.view_of(), "junit") { .Ok(s) => s, .Err(_) => { assert false; return } }
+    assert jclean.contains("tests=\"1\" failures=\"0\"") && jclean.contains("name=\"DIFF-CLEAN\"")
+}

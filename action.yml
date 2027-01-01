@@ -12,9 +12,9 @@ inputs:
   version:
     description: "blood-pcap release tag to download (SHA-256 verified)"
     required: false
-    default: "v0.11.0"
+    default: "v0.15.0"
   format:
-    description: "Output format: summary|json|sarif|timeline|html"
+    description: "Output format: summary|json|sarif|timeline|html|junit|intoto"
     required: false
     default: "sarif"
   output:

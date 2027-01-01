@@ -880,3 +880,25 @@ test "v0.14.0 pcap diff emits SARIF 2.1.0 and XML-escaped JUnit XML" {
     let jclean = match diff_pcap_report_bytes(clean.view_of(), clean.view_of(), "junit") { .Ok(s) => s, .Err(_) => { assert false; return } }
     assert jclean.contains("tests=\"1\" failures=\"0\"") && jclean.contains("name=\"DIFF-CLEAN\"")
 }
+
+test "v0.15.0 emits in-toto Statement v1 envelopes for report and diff with strict 64-hex digests" {
+    assert pd_is_hex64("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+    assert !pd_is_hex64("0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef")
+    assert !pd_is_hex64("deadbeef")
+    let base_j = std.bytes.of_str("{\"schema\":\"blood-pcap-report/v1\",\"source\":\"old.pcap\",\"alerts\":[{\"rule_id\":\"PCAP-SEC-004\",\"severity\":\"high\",\"src_ip\":\"10.0.0.1\",\"dst_ip\":\"198.51.100.7\",\"message\":\"old\"}],\"tls\":[],\"dns\":[],\"http\":[]}")
+    let head_j = std.bytes.of_str("{\"schema\":\"blood-pcap-report/v1\",\"source\":\"new.pcap\",\"alerts\":[],\"tls\":[{\"is_server\":true,\"ja4s\":\"t120200_bad\",\"sni\":\"c2.test\",\"weak\":true,\"weak_reason\":\"RC4\"}],\"dns\":[],\"http\":[]}")
+    let it_diff = match diff_pcap_report_bytes(base_j.view_of(), head_j.view_of(), "intoto") { .Ok(s) => s, .Err(_) => { assert false; return } }
+    assert it_diff.contains("\"_type\":\"https://in-toto.io/Statement/v1\"")
+    assert it_diff.contains("\"predicateType\":\"https://h4-labs.github.io/blood-pcap/predicates/pcap-diff/v1\"")
+    assert it_diff.contains("\"coreCaps\":[]") && it_diff.contains("\"newJa4Count\":1")
+    assert it_diff.contains("\"blood-pcap-diff/v1:old.pcap->new.pcap\"")
+
+    let rep = ScanReport {
+        source_name: "net.pcap", format: .Pcap, link_type: 1u32, snaplen: 65535u32,
+        stats: empty_stats(128u64), packets: [], flows: [], dns: [], tls: [], http: [], names: [], alerts: [], warnings: []
+    }
+    let it_rep = match render_report(rep, "intoto") { .Ok(s) => s, .Err(_) => { assert false; return } }
+    assert it_rep.contains("\"_type\":\"https://in-toto.io/Statement/v1\"")
+    assert it_rep.contains("\"predicateType\":\"https://h4-labs.github.io/blood-pcap/predicates/pcap-report/v1\"")
+    assert it_rep.contains("\"blood-pcap-report/v1:net.pcap\"") && it_rep.contains("\"coreCaps\":[]")
+}

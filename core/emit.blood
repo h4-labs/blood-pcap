@@ -694,3 +694,26 @@ pub fn emit_html(r: ScanReport) -> str {
     out.push_str("<footer>Generated offline by blood-pcap ${html_escape(VERSION)} (caps: [] core, zero scripts, strict CSP).</footer></body></html>")
     std.text.from_utf8_lossy(out.view_of())
 }
+
+pub fn emit_junit(r: ScanReport) -> str {
+    let total = r.alerts.len()
+    let tests = if total == 0u64 { 1u64 } else { total }
+    let out = std.bytes.Bytes.with_capacity(2048u64)
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+    out.push_str("<testsuites name=\"blood-pcap\">\n")
+    out.push_str("  <testsuite name=\"${html_escape(r.source_name)}\" tests=\"${tests}\" failures=\"${total}\" errors=\"0\" skipped=\"0\">\n")
+    if total == 0u64 {
+        out.push_str("    <testcase classname=\"blood-pcap\" name=\"PCAP-CLEAN\"/>\n")
+    } else {
+        for a in r.alerts {
+            let sev = severity_str(a.severity)
+            let cname = "blood-pcap.${html_escape(a.rule_id)}"
+            let tname = "${html_escape(a.rule_id)} [pkt=${a.packet_index} ${html_escape(a.src_ip)}->${html_escape(a.dst_ip)}]"
+            let msg = "[${sev}] ${a.message}"
+            out.push_str("    <testcase classname=\"${cname}\" name=\"${tname}\">")
+            out.push_str("<failure message=\"${html_escape(msg)}\" type=\"${sev}\">${html_escape(a.evidence)}</failure></testcase>\n")
+        }
+    }
+    out.push_str("  </testsuite>\n</testsuites>\n")
+    std.text.from_utf8_lossy(out.view_of())
+}

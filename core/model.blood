@@ -1,6 +1,6 @@
 // Pure data model for blood-pcap (deps: [], caps: []).
 
-pub const VERSION: str = "0.10.1"
+pub const VERSION: str = "0.11.0"
 
 @derive(Copy, Eq, Show)
 pub enum Severity {

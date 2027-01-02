@@ -18,18 +18,22 @@
   .drop.over, .drop:hover { border-color:var(--blue); }
   .drop input { display:none; }
   .status { margin-top:10px; color:var(--dim); font-size:12px; }
-  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:10px; margin:16px 0; }
-  .kpi { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
-  .kpi .lbl { color:var(--dim); font-size:11px; }
-  .kpi .val { font-size:20px; font-weight:700; margin-top:2px; }
+  .kpis { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; margin:16px 0; }
+  @media (max-width:860px) { .kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  .kpi { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; min-width:0; }
+  .kpi .lbl { color:var(--dim); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .kpi .val { font-size:20px; font-weight:700; margin-top:2px; white-space:nowrap; }
   .tabs { display:flex; flex-wrap:wrap; gap:6px; border-bottom:1px solid var(--line); margin:16px 0 12px; padding-bottom:8px; }
   button.tab, button.btn { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px 12px; font:inherit; cursor:pointer; }
+  button.btn.primary { border-color:var(--blue); color:#fff; background:#1f6feb; }
   button.tab.active { border-color:var(--blue); color:var(--blue); background:#1f2937; }
   .toolbar { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; align-items:center; }
+  .tbl-wrap { overflow-x:auto; }
   table { width:100%; border-collapse:collapse; font-size:12px; background:var(--panel); border:1px solid var(--line); }
-  th, td { text-align:left; padding:7px 9px; border-bottom:1px solid var(--line); vertical-align:top; word-break:break-word; }
-  th { color:var(--dim); background:#1c2128; }
-  .sev { padding:1px 6px; border-radius:4px; font-size:11px; font-weight:700; text-transform:uppercase; }
+  th, td { text-align:left; padding:7px 9px; border-bottom:1px solid var(--line); vertical-align:top; word-break:normal; overflow-wrap:anywhere; }
+  th { color:var(--dim); background:#1c2128; white-space:nowrap; }
+  #panel-alerts td:nth-child(1), #panel-alerts td:nth-child(2), #panel-alerts td:nth-child(3), #panel-alerts td:nth-child(4), #panel-alerts td:nth-child(5), #panel-flows td:nth-child(-n+6), #panel-tls td:nth-child(-n+5) { white-space:nowrap; }
+  .sev { display:inline-block; padding:1px 6px; border-radius:4px; font-size:11px; font-weight:700; text-transform:uppercase; white-space:nowrap; }
   .sev.critical { background:#490202; color:#ff7b72; }
   .sev.high { background:#4a2600; color:#f0883e; }
   .sev.medium { background:#3b2f00; color:#d29922; }
@@ -50,6 +54,10 @@
     <div><strong>Drop a <code>.pcap</code> or <code>.pcapng</code> capture here</strong> or click to browse</div>
     <div class="status" id="status">Zero bytes leave your browser. Runs freestanding zero-import <code>blood-pcap.wasm</code> locally.</div>
   </label>
+  <div class="toolbar" style="margin-top:10px">
+    <button class="btn primary" id="demoBtn">Load Synthetic 4-Packet Demo</button>
+    <span class="status" style="margin:0">Includes DNS loop guard, DNS tunnel entropy, TLS 1.0 JA4, and redacted HTTP query token.</span>
+  </div>
   <div class="kpis hidden" id="kpis"></div>
   <div class="tabs hidden" id="tabs">
     <button class="tab active" data-tab="overview">Overview</button>
@@ -192,7 +200,7 @@ Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlo
       const tb = $("alertsBody");
       if (tb) tb.innerHTML = rows.map(a=>`<tr><td><span class="sev ${esc(a.severity)}">${esc(a.severity)}</span></td><td>${esc(a.rule_id)}</td><td>${a.packet}</td><td>${esc(a.src_ip)}</td><td>${esc(a.dst_ip)}</td><td>${esc(a.message)}</td><td>${esc(a.evidence)}</td></tr>`).join("") || `<tr><td colspan="7" style="color:var(--dim)">No alerts match the active filter.</td></tr>`;
     };
-    $("panel-alerts").innerHTML = rep.alerts.length ? `<div class="toolbar"><input id="alertQ" placeholder="Filter rule, IP, message..." style="background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit;min-width:260px"><select id="alertSev" style="background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit"><option value="0">All severities</option><option value="2">Medium+</option><option value="3">High+</option><option value="4">Critical only</option></select></div><table><thead><tr><th>Sev</th><th>Rule</th><th>Pkt</th><th>Src</th><th>Dst</th><th>Message</th><th>Evidence</th></tr></thead><tbody id="alertsBody"></tbody></table>` : `<div class="status">No alerts triggered.</div>`;
+    $("panel-alerts").innerHTML = rep.alerts.length ? `<div class="toolbar"><input id="alertQ" placeholder="Filter rule, IP, message..." style="background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit;min-width:260px"><select id="alertSev" style="background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit"><option value="0">All severities</option><option value="2">Medium+</option><option value="3">High+</option><option value="4">Critical only</option></select></div><div class="tbl-wrap"><table><thead><tr><th>Sev</th><th>Rule</th><th>Pkt</th><th>Src</th><th>Dst</th><th>Message</th><th>Evidence</th></tr></thead><tbody id="alertsBody"></tbody></table></div>` : `<div class="status">No alerts triggered.</div>`;
     if (rep.alerts.length) {
       const ap = () => renderAlerts(Number($("alertSev").value), $("alertQ").value);
       $("alertQ").oninput = ap; $("alertSev").onchange = ap; ap();
@@ -309,6 +317,47 @@ Truncated=${st.truncated_packets}  BadBlocks=${st.malformed_blocks}  DNSLoopsBlo
   $("pcapDiffDlSarif").onclick = () => dlPcapDiff(lastDiffSarif, "application/sarif+json;charset=utf-8", "blood-pcap-diff.sarif");
   $("pcapDiffDlJunit").onclick = () => dlPcapDiff(lastDiffJunit, "application/xml;charset=utf-8", "blood-pcap-diff.junit.xml");
   $("pcapDiffDlIntoto").onclick = () => dlPcapDiff(lastDiffIntoto, "application/json;charset=utf-8", "blood-pcap-diff.intoto.jsonl");
+  function mkDemoPcapBytes() {
+    const enc = new TextEncoder();
+    const u16b = v => [(v >> 8) & 255, v & 255];
+    const u32b = v => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+    const u32l = v => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+    const ethUdp = (sip, dip, sp, dp, pl) => [
+      ...new Array(12).fill(0x11), 0x08, 0x00, 0x45, 0, ...u16b(28 + pl.length), 0, 1, 0, 0, 64, 17, 0, 0,
+      ...sip, ...dip, ...u16b(sp), ...u16b(dp), ...u16b(8 + pl.length), 0, 0, ...pl
+    ];
+    const ethTcp = (sip, dip, sp, dp, pl) => [
+      ...new Array(12).fill(0x22), 0x08, 0x00, 0x45, 0, ...u16b(40 + pl.length), 0, 1, 0, 0, 64, 6, 0, 0,
+      ...sip, ...dip, ...u16b(sp), ...u16b(dp), ...u32b(1), ...u32b(0), 0x50, 0x18, ...u16b(8192), 0, 0, 0, 0, ...pl
+    ];
+    const dnsLoop = ethUdp([10,0,0,5], [8,8,8,8], 53000, 53, [0x12,0x34,1,0,0,1,0,0,0,0,0,0,0xc0,0x0c,0,1,0,1]);
+    const sub = [...enc.encode("a8F9k2L0mQz4P7xR1vB6nT3cW5yJ8dH2")];
+    const dnsTun = ethUdp([10,0,0,5], [8,8,8,8], 53001, 53, [
+      0xaa,0xbb,1,0,0,1,0,0,0,0,0,0, sub.length, ...sub, 4, ...enc.encode("evil"), 7, ...enc.encode("example"), 0, 0,16,0,1
+    ]);
+    const sni = [...enc.encode("legacy.example.com")];
+    const exts = [0,0, ...u16b(5 + sni.length), ...u16b(3 + sni.length), 0, ...u16b(sni.length), ...sni, 0,0x10, 0,5, 0,3, 2, ...enc.encode("h2")];
+    const chBody = [0x03,0x01, ...new Array(32).fill(7), 0, 0,4, 0x00,0x2f, 0x00,0x35, 1,0, ...u16b(exts.length), ...exts];
+    const hs = [1, 0, ...u16b(chBody.length), ...chBody];
+    const tlsPkt = ethTcp([10,0,0,5], [93,184,216,34], 51234, 443, [0x16, 0x03,0x01, ...u16b(hs.length), ...hs]);
+    const httpPl = [...enc.encode("GET /api/v1/status?token=DEMO_REDACTED_EXAMPLE HTTP/1.1\r\nHost: staging.example.org\r\nUser-Agent: blood-pcap-demo/1.0\r\n\r\n")];
+    const httpPkt = ethTcp([10,0,0,5], [93,184,216,34], 51235, 80, httpPl);
+    const pkts = [dnsLoop, dnsTun, tlsPkt, httpPkt];
+    const out = [...u32l(0xa1b2c3d4), 2,0,4,0, 0,0,0,0, 0,0,0,0, ...u32l(65535), ...u32l(1)];
+    pkts.forEach((p, idx) => {
+      out.push(...u32l(1735776000 + idx), ...u32l(0), ...u32l(p.length), ...u32l(p.length), ...p);
+    });
+    return new Uint8Array(out);
+  }
+  $("demoBtn").addEventListener("click", () => {
+    if (!wasmModule) return;
+    lastName = "demo-capture.pcap";
+    const t0 = performance.now();
+    lastBytes = mkDemoPcapBytes();
+    const rep = JSON.parse(callWasm(lastBytes, lastName, "json"));
+    $("status").textContent = `Parsed ${lastName} (${lastBytes.length} B) in ${(performance.now()-t0).toFixed(1)} ms (0 network bytes, 0 WASM imports).`;
+    renderAll(rep);
+  });
   const dz = $("dropZone");
   dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("over"); });
   dz.addEventListener("dragleave", () => dz.classList.remove("over"));

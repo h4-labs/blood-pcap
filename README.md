@@ -6,6 +6,8 @@ Zero dependencies, pure Blood `0.0.30` — runs locally on the CLI or in your br
 
 **[Open Browser Studio](https://h4-labs.github.io/blood-pcap/)** · **[Releases](https://github.com/h4-labs/blood-pcap/releases/latest)**
 
+![blood-pcap browser studio analyzing synthetic 4-packet capture offline](docs/studio.png)
+
 ## Install in 10 Seconds
 
 ```bash
